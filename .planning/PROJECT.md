@@ -39,6 +39,7 @@ Every existing core user workflow (authentication, coding arena, placement simul
 - Major new product modules — milestone focus is hardening existing functionality
 - Complete UI redesign or frontend framework migration — preserve existing React 19 + Tailwind v4 UI and working routes
 - Technology stack migration (FastAPI, MongoDB, React, Vite) — keep proven current stack
+- Reintroducing the student-facing AI Tutor chatbot UI — intentionally removed; securing legacy AI endpoints (`SEC-03`) must not restore chatbot UI components
 - Unrequested database schema changes or GridFS data migration without a documented migration/rollback plan
 - Premature microservices or multi-worker Redis/Kubernetes infrastructure — target scale is a small portfolio/demonstration deployment on Render + Vercel + MongoDB Atlas
 
@@ -63,6 +64,8 @@ Every existing core user workflow (authentication, coding arena, placement simul
 | Trusted-proxy CIDR allowlist for `TRUST_PROXY_HEADERS` + canonical `ENV`/`ENVIRONMENT` validation | Prevents `X-Forwarded-For` IP spoofing and detects Render/local env config mismatches early | — Pending |
 | Single authoritative server-side code execution flow + Judge0 for simulation coding + auth on AI/execution routes + `tokenVersion++` logout | Closes submission bypass, quota abuse, production simulation failure, and stateless logout window | — Pending |
 | Implement real logic for `/result/insights`, `/adaptive-difficulty`, `/coding/hint`, `/career-advisor/roadmap`; verify callers before retiring/deprecating `/seed` & `/sync` | Eliminates static placeholder metrics while preserving compatibility and deterministic fallbacks | — Pending |
+| Keep student-facing AI Tutor chatbot UI removed while securing legacy AI endpoints | Preserves intentional product simplification; backend auth hardening must not reintroduce chatbot UI | — Pending |
+| Distinguish backend API tests, frontend component/integration tests (CI), and local Playwright journey tests | Keeps CI fast/reliable while preserving local E2E browser journey verification; CI Playwright remains deferred to v2 | — Pending |
 | Add Vitest + RTL, ESLint, backend security & journey regression suites (`TEST-04`), and GitHub Actions CI with mocked externals | Verifies hardening fixes and prevents regressions across all existing user journeys | — Pending |
 
 ## Evolution
