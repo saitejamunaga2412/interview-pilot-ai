@@ -34,7 +34,23 @@ Decimal phases appear between their surrounding integers in numeric order.
   4. `X-Forwarded-For` and `X-Forwarded-Proto` headers are honored only when `TRUST_PROXY_HEADERS=true` and `request.client.host` matches an explicit trusted-proxy IP/CIDR allowlist (including `forgot-password`), and user-supplied `$regex` inputs in `misc` and `projects` routes are escaped with `re.escape()` and length-bounded.
   5. Gemini requests pass the API key via the `x-goog-api-key` HTTP header with redacted exception logs, and startup detects `ENV` vs `ENVIRONMENT` conflicts and rejects weak/default `JWT_SECRET` in production without breaking local dev or `interview_ai_test`.
   6. Phase 1 unit, integration, and regression tests (covering `SEC-01..06` under `interview_ai_test` with mocked externals, plus `npm run build` for frontend logout changes) are created and pass before Phase 1 closes.
-**Plans**: TBD
+**Plans**: 5 plans
+
+Plans:
+**Wave 1**
+- [ ] 01-01-PLAN.md — Canonical environment resolver, startup fail-closed guard, shared `proxy_utils`/`secret_redaction` helpers, and Phase 1 tracer (`SEC-06`)
+
+**Wave 2** *(blocked on Wave 1 completion)*
+- [ ] 01-02-PLAN.md — Authoritative coding submission/limits, AI/code auth guards, and alias-safe `RateLimiterMiddleware` (`SEC-01`, `SEC-03`)
+
+**Wave 3** *(blocked on Wave 2 completion)*
+- [ ] 01-03-PLAN.md — Trusted-proxy CIDR IP/scheme resolution and `$regex` escaping/bounds (`SEC-04`)
+
+**Wave 4** *(blocked on Wave 3 completion)*
+- [ ] 01-04-PLAN.md — Gemini `x-goog-api-key` header and shared `redact_secrets` log scrubbing (`SEC-05`)
+
+**Wave 5** *(blocked on Wave 4 completion)*
+- [ ] 01-05-PLAN.md — Stateful `tokenVersion` logout revocation, frontend cache/session cleanup, and Phase 1 verification gate (`SEC-02`)
 
 ### Phase 2: Persistent Media Storage & Ownership Privacy
 **Goal**: User resumes and profile photos are managed through a disk-compatible `StorageProvider` abstraction, served only to verified owners, guarded against path traversal and profile-field mutation, and deleted safely on account removal.
@@ -103,7 +119,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Security, Auth & Environment Hardening | 0/TBD | Not started | - |
+| 1. Security, Auth & Environment Hardening | 0/5 | Planned | - |
 | 2. Persistent Media Storage & Ownership Privacy | 0/TBD | Not started | - |
 | 3. Runtime Execution, Telemetry & Reliability Fixes | 0/TBD | Not started | - |
 | 4. Dynamic Insights, Hints & Career Roadmaps | 0/TBD | Not started | - |

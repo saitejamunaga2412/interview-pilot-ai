@@ -571,15 +571,10 @@ resp = await client.post(
 |---|-------|---------|---------------|
 | — | *(No unverified assumptions — all codebase values read directly from files, Gemini header verified against `ai.google.dev`, and runtime tools probed locally.)* | — | — |
 
-## Open Questions
+## Open Questions (RESOLVED)
 
-1. **Legacy test updates vs strict compatibility**
-   - What we know: `test_stage4_dsa_repair.py:252,260-305` and `test_company_preparation_redesign.py:436-440` explicitly test the old unauthenticated/bypass behavior.
-   - What's unclear: None — `D-01` and `D-05` lock these security changes, so updating those two tests to assert `401`/`400` and use authenticated `submit_code` with mocked Judge0 is required.
-2. **Local MongoDB service availability during execution**
-   - What we know: Probing `127.0.0.1:27017` during research timed out (`ServerSelectionTimeoutError`), indicating `mongod` is not currently running in this sandbox/session.
-   - What's unclear: Whether the execution environment starts `mongod` prior to running `pytest`.
-   - Recommendation: Plan should include a pre-flight `127.0.0.1:27017` connectivity check before running `interview_ai_test` integration tests, plus fast unit tests using `_FakeDB` / `MagicMock` where appropriate alongside full `interview_ai_test` integration tests.
+1. **Legacy test updates vs strict compatibility** — **RESOLVED:** `test_stage4_dsa_repair.py:252,260-305` and `test_company_preparation_redesign.py:436-440` explicitly test the old unauthenticated/bypass behavior; `D-01` and `D-05` lock these security changes, so `01-02-PLAN.md` updates those two tests to assert `401`/`400` and use authenticated `submit_code` with mocked Judge0.
+2. **Local MongoDB service availability during execution** — **RESOLVED:** Probing `127.0.0.1:27017` during research timed out (`ServerSelectionTimeoutError`), indicating `mongod` was offline during that probe; Phase 1 plans include a pre-flight `127.0.0.1:27017` connectivity check prior to `interview_ai_test` integration tests, alongside fast pure unit tests for helpers.
 
 ## Environment Availability
 
