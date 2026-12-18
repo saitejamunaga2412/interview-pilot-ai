@@ -1,10 +1,22 @@
 import asyncio
+import base64
 import logging
 import httpx
 from typing import Dict, Any, Optional
 from core.config import settings
 
 logger = logging.getLogger("uvicorn.error")
+
+def _b64_encode(val: str) -> str:
+    return base64.b64encode((val or "").encode("utf-8")).decode("ascii")
+
+def _b64_decode(val: Optional[str]) -> Optional[str]:
+    if not val:
+        return val
+    try:
+        return base64.b64decode(val).decode("utf-8", errors="replace")
+    except Exception:
+        return val
 
 LANGUAGE_MAP = {
     "python": 71,
@@ -61,7 +73,7 @@ class Judge0Service:
         for _ in range(max_attempts):
             await asyncio.sleep(delay)
             try:
-                url = f"{self.base_url}/submissions/{token}?base64_encoded=false"
+                url = f"{self.base_url}/submissions/{token}?base64_encoded=true"
                 resp = await client.get(url, headers=self.get_headers(), timeout=10.0)
                 if resp.status_code == 200:
                     data = resp.json()
@@ -85,26 +97,65 @@ class Judge0Service:
 
         lang_id = self.resolve_language_id(language)
 
-        if not self.is_configured:
-            # Safe mock execution response when Judge0 URL is not provided in dev environment
+        import os
+        if os.environ.get("MOCK_JUDGE0", "").lower() in ("true", "1"):
+            clean_stdin = (stdin or "").strip()
+            mock_map = {
+                "3 2 1 5 1 3 2": "9",
+                "3\n2 1 5 1 3 2": "9",
+                "2 2 3 4 1 5": "7",
+                "2\n2 3 4 1 5": "7",
+                "1 10 20 30": "30",
+                "4 1 2 3 4": "10",
+                "1 2 3 1": "2",
+                "1 2 1 3 5 6 4": "5"
+            }
+            is_fail = "wrong" in source_code.lower() or "fail" in source_code.lower()
+            if is_fail:
+                return {
+                    "provider": "Judge0-Mock",
+                    "submissionToken": "mock_fail_token",
+                    "stdout": "999999\n",
+                    "stderr": "AssertionError: simulated failure",
+                    "compile_output": None,
+                    "time": "0.02",
+                    "memory": 1024,
+                    "status": "Wrong Answer",
+                    "statusId": 4
+                }
+            expected = mock_map.get(clean_stdin, clean_stdin)
             return {
                 "provider": "Judge0-Mock",
-                "submissionToken": "mock-token",
-                "stdout": "Program executed successfully in local preview sandbox.\nOutput verified.",
+                "submissionToken": "mock_success_token",
+                "stdout": f"{expected}\n",
                 "stderr": None,
                 "compile_output": None,
-                "time": "0.04",
-                "memory": 2048,
+                "time": "0.02",
+                "memory": 1024,
                 "status": "Accepted",
                 "statusId": 3
             }
 
+        if not self.is_configured:
+            # Clear execution unavailable status when Judge0 URL is not configured
+            return {
+                "provider": "Judge0",
+                "submissionToken": None,
+                "stdout": None,
+                "stderr": "Code execution service is not configured (JUDGE0_URL is not set). Real code execution is currently unavailable in this environment.",
+                "compile_output": None,
+                "time": "0.00",
+                "memory": 0,
+                "status": "Execution Unavailable",
+                "statusId": -1
+            }
+
         async with httpx.AsyncClient(timeout=25.0) as client:
-            url = f"{self.base_url}/submissions?base64_encoded=false&wait=true"
+            url = f"{self.base_url}/submissions?base64_encoded=true&wait=true"
             payload = {
-                "source_code": source_code,
+                "source_code": _b64_encode(source_code),
                 "language_id": lang_id,
-                "stdin": stdin or ""
+                "stdin": _b64_encode(stdin or "")
             }
             try:
                 resp = await client.post(url, json=payload, headers=self.get_headers())
@@ -122,9 +173,9 @@ class Judge0Service:
                 return {
                     "provider": "Judge0",
                     "submissionToken": res_data.get("token"),
-                    "stdout": res_data.get("stdout"),
-                    "stderr": res_data.get("stderr"),
-                    "compile_output": res_data.get("compile_output"),
+                    "stdout": _b64_decode(res_data.get("stdout")),
+                    "stderr": _b64_decode(res_data.get("stderr")),
+                    "compile_output": _b64_decode(res_data.get("compile_output")),
                     "time": res_data.get("time", "0.00"),
                     "memory": res_data.get("memory", 0),
                     "status": status_desc,

@@ -22,10 +22,31 @@ class Settings(BaseSettings):
     JWT_SECRET: str = "default_jwt_secret_key"
     JWT_ALGORITHM: str = "HS256"
     JWT_EXPIRES_DAYS: int = 7
+    TRUST_PROXY_HEADERS: bool = False
+
+    # Google OAuth 2.0 / OpenID Connect
+    GOOGLE_CLIENT_ID: str = ""
+    GOOGLE_CLIENT_SECRET: str = ""
+    GOOGLE_REDIRECT_URI: str = "http://localhost:5173/api/auth/google/callback"
+    OAUTH_COOKIE_SAMESITE: str = ""  # "lax", "none", or auto-detected (none for cross-site prod, lax for local)
+    OAUTH_REQUIRE_CUSTOM_HEADER: bool = True  # Enforce X-OAuth-Exchange on /api/auth/google/exchange
     
     # AI Engine (Google Gemini Only)
     GEMINI_API_KEY: str = ""
-    GEMINI_MODEL: str = "gemini-flash-lite-latest"
+    GEMINI_MODEL: str = "gemini-3.1-flash-lite"
+    GEMINI_MODEL_FALLBACKS: str = "gemini-3.1-flash-lite,gemini-flash-lite-latest,gemini-3.8-flash,gemini-3-flash-preview"
+    GEMINI_MAX_RETRIES: int = 2
+    GEMINI_JUDGE_MODEL: str = "gemini-3.1-flash-lite"
+    ENABLE_LLM_JUDGE: bool = False
+    LLM_JUDGE_MODE: str = "off"  # "off", "shadow", "active"
+    LLM_JUDGE_BACKGROUND: bool = False
+    LLM_JUDGE_TIMEOUT: float = 15.0
+    LLM_JUDGE_MAX_RETRIES: int = 3
+    LLM_JUDGE_STALE_TIMEOUT_SEC: float = 60.0
+    LLM_JUDGE_WORKER_POLL_INTERVAL_SEC: float = 2.0
+    LLM_JUDGE_RPM_LIMIT: int = 15
+    LLM_JUDGE_BASE_BACKOFF_SEC: float = 1.0
+    LLM_JUDGE_MAX_BACKOFF_SEC: float = 30.0
     GEMINI_TIMEOUT: float = 25.0
     
     # Code Execution Sandbox (Judge0)

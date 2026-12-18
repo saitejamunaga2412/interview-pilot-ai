@@ -29,8 +29,10 @@ async def get_health():
         "status": "healthy" if is_healthy else "unhealthy",
         "timestamp": datetime.utcnow().isoformat(),
         "environment": settings.ENVIRONMENT or settings.ENV,
+        "database": db.name,
         "services": {
             "database": db_status,
+            "databaseName": db.name,
             "aiProvider": "gemini_configured" if settings.GEMINI_API_KEY else "unconfigured",
             "geminiModel": settings.GEMINI_MODEL,
             "sandboxExecution": "judge0_configured" if settings.JUDGE0_URL else "unconfigured",
@@ -101,16 +103,36 @@ async def get_exam_patterns():
 
 @misc_router.get("/api/exam-patterns/targets/active")
 async def get_active_exam_target(optional_user: Optional[Dict[str, Any]] = Depends(get_optional_user)):
-    from core.database import get_database, serialize_doc
+    from core.database import get_database, serialize_doc, to_object_id
     user_id = optional_user["id"] if optional_user else None
     db = get_database()
     target = None
     if user_id:
-        target = await db["usertargets"].find_one({"userId": user_id, "isActive": True})
+        user_oid = to_object_id(user_id)
+        user_query = {"$or": [{"user": user_oid}, {"user": str(user_id)}, {"userId": str(user_id)}]} if user_oid else {"$or": [{"user": str(user_id)}, {"userId": str(user_id)}]}
+        target = await db["usertargets"].find_one({"$and": [user_query, {"isActive": True}]})
+
+    if target:
+        if not target.get("company") and target.get("patternId"):
+            pat = await db["exampatterns"].find_one({"patternId": target["patternId"]})
+            if pat:
+                target["company"] = pat.get("company")
+                target["companyName"] = pat.get("company")
+                target["exam"] = pat.get("exam")
+                target["examName"] = pat.get("exam")
+        if not target.get("company") and "tcs" in (target.get("targetName") or "").lower():
+            target["company"] = "TCS"
+            target["companyName"] = "TCS"
+        return {"success": True, "data": serialize_doc(target)}
+
     return {
         "success": True,
-        "data": serialize_doc(target) if target else {
+        "data": {
             "targetName": "TCS NQT 2026",
+            "patternId": "tcs-nqt-fresher-v1",
+            "targetType": "company",
+            "company": "TCS",
+            "companyName": "TCS",
             "examName": "TCS NQT",
             "targetReadinessScore": 75,
             "examDate": "2026-10-15"
@@ -143,11 +165,26 @@ async def save_custom_exam_target(payload: Dict[str, Any], current_user: Dict[st
 
 @misc_router.get("/api/exam-patterns/similar-question/{topic_id}")
 async def get_similar_question(topic_id: str, questionId: Optional[str] = None):
-    from core.database import get_database, serialize_doc
+    from core.database import get_database, serialize_doc, to_object_id
     db = get_database()
-    q = await db["questions"].find_one({"topic": {"$regex": topic_id, "$options": "i"}})
+    clean_tid = topic_id.replace("-", " ")
+    query: Dict[str, Any] = {
+        "$or": [
+            {"topic": {"$regex": f"^{topic_id}$", "$options": "i"}},
+            {"topic": {"$regex": f"^{clean_tid}$", "$options": "i"}},
+            {"topic": {"$regex": topic_id, "$options": "i"}},
+            {"topicId": topic_id}
+        ]
+    }
+    if questionId:
+        q_oid = to_object_id(questionId)
+        if q_oid:
+            query["_id"] = {"$ne": q_oid}
+
+    q = await db["questions"].find_one(query)
     if not q:
-        q = await db["questions"].find_one({})
+        # Honest fallback: do NOT return the current question or unrelated category questions
+        return {"success": True, "data": None, "message": "No additional similar questions available for this topic."}
     return {"success": True, "data": serialize_doc(q)}
 
 # 3. User Actions (Notes & Bookmarks)
@@ -169,49 +206,111 @@ async def save_user_note(payload: Dict[str, Any], current_user: Dict[str, Any] =
     res = await db["usernotes"].insert_one(note_doc)
     return {"success": True, "data": {"id": str(res.inserted_id)}}
 
+@misc_router.get("/api/user-actions/bookmarks/check")
+async def check_bookmark(
+    entityId: Optional[str] = Query(None),
+    itemId: Optional[str] = Query(None),
+    entityType: Optional[str] = Query(None),
+    current_user: Dict[str, Any] = Depends(get_current_user)
+):
+    target_id = entityId or itemId
+    if not target_id:
+        return {"success": True, "bookmarked": False, "data": {"bookmarked": False}}
+    db = get_database()
+    user_id = current_user["id"]
+    existing = await db["bookmarks"].find_one({
+        "userId": user_id,
+        "$or": [{"itemId": target_id}, {"entityId": target_id}]
+    })
+    is_bk = bool(existing)
+    return {
+        "success": True,
+        "bookmarked": is_bk,
+        "data": {
+            "bookmarked": is_bk,
+            "entityId": target_id,
+            "bookmark": serialize_doc(existing) if existing else None
+        }
+    }
+
 @misc_router.get("/api/user-actions/bookmarks")
 async def get_bookmarks(current_user: Dict[str, Any] = Depends(get_current_user)):
     db = get_database()
-    bms = await db["bookmarks"].find({"userId": current_user["id"]}).to_list(50)
+    bms = await db["bookmarks"].find({"userId": current_user["id"]}).sort("createdAt", -1).to_list(100)
     return {"success": True, "data": serialize_doc(bms)}
 
+@misc_router.post("/api/user-actions/bookmarks/toggle")
 @misc_router.post("/api/user-actions/bookmarks")
 async def toggle_bookmark(payload: Dict[str, Any], current_user: Dict[str, Any] = Depends(get_current_user)):
     db = get_database()
     user_id = current_user["id"]
-    item_id = payload.get("itemId")
-    existing = await db["bookmarks"].find_one({"userId": user_id, "itemId": item_id})
+    target_id = payload.get("entityId") or payload.get("itemId")
+    if not target_id:
+        from fastapi import HTTPException
+        raise HTTPException(status_code=400, detail="entityId or itemId is required.")
+
+    entity_type = payload.get("entityType", "General")
+    title = payload.get("title", "")
+    url = payload.get("url", "")
+
+    existing = await db["bookmarks"].find_one({
+        "userId": user_id,
+        "$or": [{"itemId": target_id}, {"entityId": target_id}]
+    })
     if existing:
         await db["bookmarks"].delete_one({"_id": existing["_id"]})
-        return {"success": True, "bookmarked": False}
+        return {
+            "success": True,
+            "bookmarked": False,
+            "data": {"bookmarked": False, "entityId": target_id, "action": "removed"}
+        }
     else:
-        await db["bookmarks"].insert_one({
+        new_doc = {
             "userId": user_id,
-            "itemId": item_id,
-            "title": payload.get("title", ""),
+            "itemId": target_id,
+            "entityId": target_id,
+            "entityType": entity_type,
+            "title": title,
+            "url": url,
             "createdAt": datetime.utcnow()
-        })
-        return {"success": True, "bookmarked": True}
+        }
+        res = await db["bookmarks"].insert_one(new_doc)
+        new_doc["_id"] = str(res.inserted_id)
+        return {
+            "success": True,
+            "bookmarked": True,
+            "data": {"bookmarked": True, "entityId": target_id, "action": "added", "bookmark": serialize_doc(new_doc)}
+        }
 
 # 4. Recommendations
 @misc_router.get("/api/recommendations")
-async def get_recommendations(current_user: Dict[str, Any] = Depends(get_current_user)):
+async def get_recommendations(
+    context: Optional[str] = Query(None),
+    topic: Optional[str] = Query(None),
+    limit: int = Query(6, ge=1, le=20),
+    current_user: Dict[str, Any] = Depends(get_current_user)
+):
+    from services_py.recommendation_engine import RecommendationEngine
+    user_id = current_user["id"]
+    recs = await RecommendationEngine.get_recommendations(
+        user_id=user_id,
+        context=context,
+        topic=topic,
+        limit=limit,
+    )
+    # Backward-compatible summary fields alongside explainable schema
+    formatted = [
+        {
+            **r,
+            "reason": r.get("why"),
+            "path": r.get("route"),
+            "cta": r.get("actionLabel"),
+        }
+        for r in recs
+    ]
     return {
         "success": True,
-        "data": [
-            {
-                "title": "Two Pointers Pattern Practice",
-                "reason": "Top recruitment frequency for target software engineering roles.",
-                "path": "/arena",
-                "cta": "Solve in Arena"
-            },
-            {
-                "title": "Behavioral STAR Interview",
-                "reason": "Calibrate structure and delivery for HR rounds.",
-                "path": "/interview",
-                "cta": "Start Mock"
-            }
-        ]
+        "data": formatted
     }
 
 # 5. Knowledge Search

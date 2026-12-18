@@ -1,7 +1,15 @@
-import { createContext, useEffect, useMemo, useState } from "react";
+import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import API from "../services/api";
 
 export const AuthContext = createContext(null);
+
+export const useAuth = () => {
+  const context = useContext(AuthContext);
+  if (!context) {
+    throw new Error("useAuth must be used within AuthProvider");
+  }
+  return context;
+};
 
 export function AuthProvider({ children }) {
   const [token, setToken] = useState(() => localStorage.getItem("token"));
@@ -10,8 +18,10 @@ export function AuthProvider({ children }) {
 
   useEffect(() => {
     const handleUnauthorized = () => {
+      localStorage.removeItem("token");
       setToken(null);
       setUser(null);
+      setAuthLoading(false);
     };
 
     window.addEventListener("auth:unauthorized", handleUnauthorized);
@@ -29,12 +39,23 @@ export function AuthProvider({ children }) {
       try {
         const response = await API.get("/profile");
         const userData = response.data?.data?.user || response.data?.data || null;
+        if (!userData || (!userData.id && !userData._id)) {
+          throw new Error("Invalid user profile payload");
+        }
         setUser(userData);
       } catch (error) {
         console.warn("Profile fetch failed:", error.message);
-        if (error.response && error.response.status === 401) {
+        const status = error.response?.status;
+        if (status === 401 || status === 403 || status === 404) {
           localStorage.removeItem("token");
           setToken(null);
+          setUser(null);
+        } else if (!error.response) {
+          // Transient network error or offline - retain token, but do not set user
+          console.warn("Network error during auth bootstrap. Retaining token.");
+          setUser(null);
+        } else {
+          // Server error 500+
           setUser(null);
         }
       } finally {
@@ -49,20 +70,31 @@ export function AuthProvider({ children }) {
     localStorage.setItem("token", authToken);
     setToken(authToken);
     setUser(authUser || null);
+    setAuthLoading(false);
   };
 
   const logout = () => {
     localStorage.removeItem("token");
     setToken(null);
     setUser(null);
+    setAuthLoading(false);
   };
 
   const refreshProfile = async () => {
     if (!token) return null;
-    const response = await API.get("/profile");
-    const userData = response.data?.data?.user || response.data?.data || null;
-    setUser(userData);
-    return userData;
+    try {
+      const response = await API.get("/profile");
+      const userData = response.data?.data?.user || response.data?.data || null;
+      setUser(userData);
+      return userData;
+    } catch (err) {
+      if (err.response?.status === 401 || err.response?.status === 403 || err.response?.status === 404) {
+        localStorage.removeItem("token");
+        setToken(null);
+        setUser(null);
+      }
+      return null;
+    }
   };
 
   const value = useMemo(
@@ -70,7 +102,7 @@ export function AuthProvider({ children }) {
       user,
       token,
       authLoading,
-      isAuthenticated: Boolean(token),
+      isAuthenticated: Boolean(token && user),
       login,
       logout,
       refreshProfile,
