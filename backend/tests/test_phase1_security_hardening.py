@@ -195,3 +195,201 @@ def test_sec06_lifespan_single_environment_production_rejects_weak_jwt(monkeypat
         settings.ENV = orig_env
         settings.ENVIRONMENT = orig_environment
         settings.JWT_SECRET = orig_secret
+
+
+# =============================================================================
+# SEC-04 Foundation: Shared Trusted-Proxy CIDR & XFF Hop-Walking Utilities
+# =============================================================================
+
+
+def _make_mock_request(client_host=None, headers=None, scheme="http", hostname="localhost"):
+    class _Client:
+        host = client_host
+
+    class _URL:
+        pass
+
+    u = _URL()
+    u.scheme = scheme
+    u.hostname = hostname
+
+    class _Req:
+        client = _Client() if client_host is not None else None
+        url = u
+
+    req = _Req()
+    req.headers = {k.lower(): v for k, v in (headers or {}).items()}
+    return req
+
+
+def test_sec04_proxy_utils_parse_cidr_and_wildcard_fail_closed():
+    from core.proxy_utils import parse_trusted_proxy_networks
+
+    assert parse_trusted_proxy_networks(None) == []
+    assert parse_trusted_proxy_networks("") == []
+    assert parse_trusted_proxy_networks("   ") == []
+    assert parse_trusted_proxy_networks("*") == []
+    assert parse_trusted_proxy_networks("10.0.0.0/24, *") == []
+    assert parse_trusted_proxy_networks("10.0.0.0/24, not-a-cidr, 192.168.1.5") != []
+
+    nets = parse_trusted_proxy_networks("10.0.0.0/24, not-a-cidr, 192.168.1.5")
+    assert len(nets) == 2
+
+
+def test_sec04_proxy_utils_is_trusted_proxy_peer_and_boundaries(monkeypatch):
+    from core.proxy_utils import is_trusted_proxy_peer
+
+    orig_trust = settings.TRUST_PROXY_HEADERS
+    orig_ips = settings.TRUSTED_PROXY_IPS
+    try:
+        monkeypatch.delenv("TRUST_PROXY_HEADERS", raising=False)
+        monkeypatch.delenv("TRUSTED_PROXY_IPS", raising=False)
+
+        # Disabled -> always False
+        settings.TRUST_PROXY_HEADERS = False
+        settings.TRUSTED_PROXY_IPS = "10.0.0.0/24"
+        assert is_trusted_proxy_peer(_make_mock_request("10.0.0.5")) is False
+
+        # Enabled but empty allowlist -> fails closed
+        settings.TRUST_PROXY_HEADERS = True
+        settings.TRUSTED_PROXY_IPS = ""
+        assert is_trusted_proxy_peer(_make_mock_request("10.0.0.5")) is False
+
+        # Enabled with wildcard '*' -> fails closed
+        settings.TRUSTED_PROXY_IPS = "*"
+        assert is_trusted_proxy_peer(_make_mock_request("10.0.0.5")) is False
+
+        # Enabled with explicit CIDR -> in-subnet True, adjacent False, non-IP/None False
+        settings.TRUSTED_PROXY_IPS = "10.0.0.0/24"
+        assert is_trusted_proxy_peer(_make_mock_request("10.0.0.1")) is True
+        assert is_trusted_proxy_peer(_make_mock_request("10.0.0.254")) is True
+        assert is_trusted_proxy_peer(_make_mock_request("10.0.1.1")) is False
+        assert is_trusted_proxy_peer(_make_mock_request("testclient")) is False
+        assert is_trusted_proxy_peer(_make_mock_request(None)) is False
+        assert is_trusted_proxy_peer(None) is False
+    finally:
+        settings.TRUST_PROXY_HEADERS = orig_trust
+        settings.TRUSTED_PROXY_IPS = orig_ips
+
+
+def test_sec04_proxy_utils_right_to_left_xff_and_forwarded_headers(monkeypatch):
+    from core.proxy_utils import get_client_ip, get_forwarded_host, get_forwarded_proto
+
+    orig_trust = settings.TRUST_PROXY_HEADERS
+    orig_ips = settings.TRUSTED_PROXY_IPS
+    try:
+        monkeypatch.delenv("TRUST_PROXY_HEADERS", raising=False)
+        monkeypatch.delenv("TRUSTED_PROXY_IPS", raising=False)
+        settings.TRUST_PROXY_HEADERS = True
+        settings.TRUSTED_PROXY_IPS = "10.0.0.0/24, 172.16.0.1"
+
+        # Untrusted peer spoofing XFF/proto/host -> completely ignored
+        untrusted = _make_mock_request(
+            client_host="203.0.113.50",
+            headers={
+                "X-Forwarded-For": "1.2.3.4",
+                "X-Forwarded-Proto": "https",
+                "X-Forwarded-Host": "evil.example.com",
+                "Host": "localhost:5000",
+            },
+            scheme="http",
+            hostname="localhost",
+        )
+        assert get_client_ip(untrusted) == "203.0.113.50"
+        assert get_forwarded_proto(untrusted) == "http"
+        assert get_forwarded_host(untrusted) == "localhost:5000"
+
+        # Trusted peer with attacker-spoofed leftmost IP -> returns rightmost untrusted IP
+        trusted = _make_mock_request(
+            client_host="10.0.0.10",
+            headers={
+                "X-Forwarded-For": "1.1.1.1, 198.51.100.7, 172.16.0.1, 10.0.0.2",
+                "X-Forwarded-Proto": "https, http",
+                "X-Forwarded-Host": "app.interviewpilot.ai",
+            },
+            scheme="http",
+            hostname="internal",
+        )
+        assert get_client_ip(trusted) == "198.51.100.7"
+        assert get_forwarded_proto(trusted) == "https"
+        assert get_forwarded_host(trusted) == "app.interviewpilot.ai"
+
+        # Empty/whitespace/malformed XFF -> fails closed to peer IP
+        assert get_client_ip(_make_mock_request("10.0.0.10", {"X-Forwarded-For": ""})) == "10.0.0.10"
+        assert get_client_ip(_make_mock_request("10.0.0.10", {"X-Forwarded-For": "bad-ip"})) == "10.0.0.10"
+        assert get_client_ip(_make_mock_request("10.0.0.10", {})) == "10.0.0.10"
+
+        # All hops trusted -> leftmost valid hop
+        all_trusted = _make_mock_request("10.0.0.10", {"X-Forwarded-For": "10.0.0.5, 172.16.0.1"})
+        assert get_client_ip(all_trusted) == "10.0.0.5"
+
+        # Invalid X-Forwarded-Proto -> falls back to url scheme
+        bad_proto = _make_mock_request("10.0.0.10", {"X-Forwarded-Proto": "javascript"}, scheme="http")
+        assert get_forwarded_proto(bad_proto) == "http"
+    finally:
+        settings.TRUST_PROXY_HEADERS = orig_trust
+        settings.TRUSTED_PROXY_IPS = orig_ips
+
+
+# =============================================================================
+# SEC-05 Foundation: Shared Secret Redaction Utilities
+# =============================================================================
+
+
+def test_sec05_redaction_empty_null_and_patterns():
+    from core.secret_redaction import redact_secrets, sanitize_error_message
+
+    assert sanitize_error_message(None) == ""
+    assert sanitize_error_message("") == ""
+    assert redact_secrets(None) == ""
+    assert redact_secrets("") == ""
+
+    raw = (
+        "Failed POST https://example.com/v1?key=super_url_key&code=oauth_code_1&ticket=tkt99 "
+        "Authorization: Bearer abc.def.ghi "
+        "x-goog-api-key: hdr_key_123 x-rapidapi-key=rapid_456 "
+        '{"api_key": "json_secret_789", "client_secret": "cs_xyz"} '
+        "AIzaSyFakeGoogleKeyValue1234567890 "
+        "GOCSPX-fakeOAuthSecret98765 "
+        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTYifQ.signaturePart123"
+    )
+    cleaned = redact_secrets(raw)
+    for leak in (
+        "super_url_key",
+        "oauth_code_1",
+        "tkt99",
+        "abc.def.ghi",
+        "hdr_key_123",
+        "rapid_456",
+        "json_secret_789",
+        "cs_xyz",
+        "AIzaSyFakeGoogleKeyValue1234567890",
+        "GOCSPX-fakeOAuthSecret98765",
+        "signaturePart123",
+    ):
+        assert leak not in cleaned, f"Secret leaked in redacted output: {leak} -> {cleaned}"
+    assert "[REDACTED" in cleaned
+
+
+def test_sec05_redaction_scrubs_literal_runtime_secrets(monkeypatch):
+    from core.secret_redaction import redact_secrets
+
+    orig_gemini = settings.GEMINI_API_KEY
+    orig_smtp = settings.SMTP_PASS
+    try:
+        settings.GEMINI_API_KEY = "CUSTOM_RUNTIME_GEMINI_SECRET_VAL"
+        settings.SMTP_PASS = "MY_SMTP_PASS_VALUE_42"
+        monkeypatch.setenv("JUDGE0_API_KEY", "ENV_JUDGE0_SECRET_KEY_99")
+
+        msg = (
+            "Upstream failed with CUSTOM_RUNTIME_GEMINI_SECRET_VAL, "
+            "MY_SMTP_PASS_VALUE_42, and ENV_JUDGE0_SECRET_KEY_99"
+        )
+        cleaned = redact_secrets(msg)
+        assert "CUSTOM_RUNTIME_GEMINI_SECRET_VAL" not in cleaned
+        assert "MY_SMTP_PASS_VALUE_42" not in cleaned
+        assert "ENV_JUDGE0_SECRET_KEY_99" not in cleaned
+        assert cleaned.count("[REDACTED_SECRET]") == 3
+    finally:
+        settings.GEMINI_API_KEY = orig_gemini
+        settings.SMTP_PASS = orig_smtp
