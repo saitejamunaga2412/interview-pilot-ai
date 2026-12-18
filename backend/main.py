@@ -13,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from core.config import settings
+from core.config import settings, validate_startup_config
 from core.database import get_database
 from services_py.scheduler import start_scheduler, stop_scheduler
 
@@ -41,13 +41,8 @@ async def lifespan(app: FastAPI):
     from core.rate_limiter import RateLimiterMiddleware
     from services_py.ai_teacher import AITeacherService
 
-    # Validate production configuration
-    if settings.ENV.lower() in ("production", "prod"):
-        if settings.JWT_SECRET in ("default_jwt_secret_key", "", None) or len(settings.JWT_SECRET) < 16:
-            raise RuntimeError(
-                "[CRITICAL CONFIG ERROR] Application cannot start in production with a default or insecure JWT_SECRET. "
-                "Please configure JWT_SECRET with a strong secret in production environment variables."
-            )
+    # Validate startup environment, trusted proxy, and production secret configuration
+    validate_startup_config(settings)
 
     db = get_database()
     try:
@@ -151,7 +146,7 @@ async def sensitive_route_cache_control_middleware(request: Request, call_next):
     return response
 
 # CORS Configuration
-is_prod = settings.ENV.lower() in ("production", "prod")
+is_prod = settings.canonical_env == "production"
 configured_origins = [o.strip().rstrip("/") for o in settings.FRONTEND_URL.split(",") if o.strip()]
 
 if is_prod:
@@ -198,7 +193,7 @@ async def global_exception_handler(request: Request, exc: Exception):
     logger = logging.getLogger("uvicorn.error")
     logger.error(f"[Unhandled Exception] {request.method} {request.url.path}: {exc}", exc_info=True)
     
-    is_prod = settings.ENV.lower() in ("production", "prod")
+    is_prod = settings.canonical_env == "production"
     safe_message = "An internal server error occurred. Please try again later." if is_prod else (str(exc) or "Internal server error")
     
     return JSONResponse(

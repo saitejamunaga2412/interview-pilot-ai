@@ -376,8 +376,10 @@ SYNTHETIC_TEST_USERS = [
 # Enforce test database isolation and environment at import / session level
 settings.DB_NAME = TEST_DB_NAME
 settings.ENV = "test"
+settings.ENVIRONMENT = ""
 os.environ["TESTING"] = "true"
 os.environ["ENV"] = "test"
+os.environ["ENVIRONMENT"] = "test"
 if "/interview_ai" in settings.MONGO_URI and not settings.MONGO_URI.endswith(f"/{TEST_DB_NAME}"):
     settings.MONGO_URI = settings.MONGO_URI.replace("/interview_ai", f"/{TEST_DB_NAME}")
 
