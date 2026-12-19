@@ -13,6 +13,7 @@ import time
 import asyncio
 import hashlib
 import logging
+from core.secret_redaction import redact_secrets
 from typing import Dict, Any, Optional, List, Tuple
 import httpx
 
@@ -356,12 +357,12 @@ Return ONLY a valid JSON object matching this schema (no markdown fences, no exp
         # ── 4. Layer 2: Gemini LLM-as-a-Judge API Dispatch ───────────
         prompt = self._build_evaluation_prompt(round_type, answer, follow_up, context)
         api_key = ai_provider.get_api_key()
-        if not api_key:
+        if not api_key or len(api_key.strip()) < 10:
             logger.warning("[LLMJudge] Gemini API key unconfigured; triggering Layer 1 fallback.")
             return self._fallback_heuristic_eval(round_type, answer, follow_up, start_time, reason="API key unconfigured")
 
         timeout_sec = getattr(settings, "LLM_JUDGE_TIMEOUT", 15.0)
-        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent?key={api_key}"
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_id}:generateContent"
         payload = {
             "contents": [{"parts": [{"text": prompt}]}],
             "generationConfig": {
@@ -379,7 +380,11 @@ Return ONLY a valid JSON object matching this schema (no markdown fences, no exp
                 await quota_manager.acquire()
 
                 async with httpx.AsyncClient(timeout=timeout_sec) as client:
-                    resp = await client.post(url, json=payload, headers={"Content-Type": "application/json"})
+                    resp = await client.post(
+                        url,
+                        json=payload,
+                        headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+                    )
                     
                     if resp.status_code == 200:
                         data = resp.json()
@@ -429,25 +434,26 @@ Return ONLY a valid JSON object matching this schema (no markdown fences, no exp
                         attempt=attempt + 1,
                         headers=dict(resp.headers)
                     )
-                    last_error = RuntimeError(f"HTTP {resp.status_code}: {resp.text[:120]}")
+                    last_error = RuntimeError(f"HTTP {resp.status_code}: {redact_secrets(resp.text[:120])}")
                     if not should_retry:
                         logger.warning(f"[LLMJudge] Non-retryable HTTP {resp.status_code}. Halting retries.")
                         break
                     await asyncio.sleep(delay)
             except Exception as ex:
-                logger.warning(f"[LLMJudge] Attempt {attempt+1} exception: {ex}")
+                logger.warning(f"[LLMJudge] Attempt {attempt+1} exception: {redact_secrets(ex)}")
                 last_error = ex
                 delay, should_retry = quota_manager.compute_backoff(500, attempt + 1)
                 await asyncio.sleep(delay)
 
         # ── 5. Layer 3 Fallback on API Failure ────────────────────────
-        logger.error(f"[LLMJudge] LLM call failed ({last_error}); initiating safe deterministic fallback.")
+        scrubbed_err = redact_secrets(last_error)
+        logger.error(f"[LLMJudge] LLM call failed ({scrubbed_err}); initiating safe deterministic fallback.")
         return self._fallback_heuristic_eval(
             round_type,
             answer,
             follow_up,
             start_time,
-            reason=f"LLM API failure ({type(last_error).__name__}: {last_error})"
+            reason=f"LLM API failure ({type(last_error).__name__}: {scrubbed_err})"
         )
 
     def _fallback_heuristic_eval(

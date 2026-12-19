@@ -14,23 +14,7 @@ from services_py.execution_sandbox import ExecutionSandbox
 
 logger = logging.getLogger("uvicorn.error")
 
-def sanitize_error_message(msg: str) -> str:
-    """
-    Sanitizes error messages to ensure API keys, auth headers, and query parameters
-    are never leaked into logs, reports, or database records.
-    """
-    if not msg:
-        return ""
-    sanitized = str(msg)
-    # Redact query params in URLs (?key=... or &key=...)
-    sanitized = re.sub(r'([?&])(key|apiKey|token|secret|password|auth)=([^&\s"\']+)', r'\1\2=[REDACTED]', sanitized, flags=re.IGNORECASE)
-    # Redact headers like Bearer ...
-    sanitized = re.sub(r'Bearer\s+[a-zA-Z0-9_\-\.]+', 'Bearer [REDACTED]', sanitized, flags=re.IGNORECASE)
-    # Redact common assignment formats key="...", token='...'
-    sanitized = re.sub(r'(?:api_?key|token|secret|auth)\s*[:=]\s*["\']?[a-zA-Z0-9_\-\.]+["\']?', 'apiKey=[REDACTED]', sanitized, flags=re.IGNORECASE)
-    # Redact Google API key pattern (AIzaSy...)
-    sanitized = re.sub(r'AIza[0-9A-Za-z\-_]{35}', '[REDACTED_API_KEY]', sanitized)
-    return sanitized
+from core.secret_redaction import sanitize_error_message, redact_secrets
 
 ai_provider = GeminiProvider()
 

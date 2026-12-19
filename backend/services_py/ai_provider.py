@@ -5,6 +5,7 @@ import logging
 import httpx
 from typing import Optional, Dict, Any, List
 from core.config import settings
+from core.secret_redaction import redact_secrets
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -90,8 +91,12 @@ class GeminiProvider:
             for model_name in models:
                 for attempt in range(max_attempts_per_model):
                     try:
-                        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent?key={api_key}"
-                        resp = await client.post(url, json=payload, headers={"Content-Type": "application/json"})
+                        url = f"https://generativelanguage.googleapis.com/v1beta/models/{model_name}:generateContent"
+                        resp = await client.post(
+                            url,
+                            json=payload,
+                            headers={"Content-Type": "application/json", "x-goog-api-key": api_key},
+                        )
 
                         if resp.status_code == 200:
                             data = resp.json()
@@ -120,12 +125,12 @@ class GeminiProvider:
                             await asyncio.sleep(0.5)
                             continue
                         else:
-                            clean_err = resp.text[:120].replace(api_key, "[REDACTED]")
+                            clean_err = redact_secrets(resp.text[:120])
                             logger.warning(f"[GeminiProvider] Model {model_name} HTTP {resp.status_code}: {clean_err}")
                             last_error = RuntimeError(f"Gemini {model_name} returned HTTP {resp.status_code}.")
                             break
                     except Exception as ex:
-                        clean_ex = str(ex).replace(api_key, "[REDACTED]") if api_key else str(ex)
+                        clean_ex = redact_secrets(ex)
                         logger.warning(f"[GeminiProvider] Model {model_name} failed: {clean_ex}")
                         last_error = RuntimeError("Gemini provider request failed.")
                         break

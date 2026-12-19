@@ -13,7 +13,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from core.config import settings, validate_startup_config
+from core.config import settings
+from core.secret_redaction import redact_secrets, validate_startup_config
 from core.database import get_database
 from services_py.scheduler import start_scheduler, stop_scheduler
 
@@ -99,10 +100,10 @@ class SensitiveQueryFilter(logging.Filter):
                 new_args = list(record.args)
                 for i, arg in enumerate(new_args):
                     if isinstance(arg, str):
-                        new_args[i] = self._PATTERN.sub(r"\1[REDACTED]", arg)
+                        new_args[i] = redact_secrets(self._PATTERN.sub(r"\1[REDACTED]", arg))
                 record.args = tuple(new_args)
             if hasattr(record, "msg") and isinstance(record.msg, str):
-                record.msg = self._PATTERN.sub(r"\1[REDACTED]", record.msg)
+                record.msg = redact_secrets(self._PATTERN.sub(r"\1[REDACTED]", record.msg))
         except Exception:
             pass
         return True
@@ -191,10 +192,11 @@ app.add_middleware(
 async def global_exception_handler(request: Request, exc: Exception):
     import logging
     logger = logging.getLogger("uvicorn.error")
-    logger.error(f"[Unhandled Exception] {request.method} {request.url.path}: {exc}", exc_info=True)
+    scrubbed_exc = redact_secrets(str(exc))
+    logger.error(f"[Unhandled Exception] {request.method} {request.url.path}: {scrubbed_exc}", exc_info=True)
     
     is_prod = settings.canonical_env == "production"
-    safe_message = "An internal server error occurred. Please try again later." if is_prod else (str(exc) or "Internal server error")
+    safe_message = "An internal server error occurred. Please try again later." if is_prod else (scrubbed_exc or "Internal server error")
     
     return JSONResponse(
         status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
