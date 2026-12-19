@@ -10,6 +10,102 @@ from .ai_provider import ai_provider
 
 logger = logging.getLogger("uvicorn.error")
 
+MAX_CODE_BYTES = 64 * 1024  # 65536 UTF-8 bytes
+MAX_STDIN_BYTES = 16 * 1024  # 16384 UTF-8 bytes
+
+ALLOWED_LANGUAGES: Dict[str, int] = {
+    "python": 71,
+    "javascript": 63,
+    "typescript": 74,
+    "java": 62,
+    "cpp": 54,
+    "c": 50,
+}
+
+ALLOWED_LANGUAGE_IDS: Dict[int, str] = {v: k for k, v in ALLOWED_LANGUAGES.items()}
+
+
+def validate_coding_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
+    """Validate and normalize coding execute/submit payloads (SEC-01 / D-02)."""
+    if not isinstance(payload, dict):
+        raise ValueError("Invalid coding payload.")
+
+    normalized = dict(payload)
+
+    code = normalized.get("code")
+    if not isinstance(code, str) or not code.strip():
+        raise ValueError("Source code is required.")
+    if len(code.encode("utf-8")) > MAX_CODE_BYTES:
+        raise ValueError("Source code exceeds maximum allowed size of 64 KB.")
+
+    raw_stdin = normalized.get("stdin")
+    if raw_stdin is None:
+        stdin_val = ""
+    elif not isinstance(raw_stdin, str):
+        raise ValueError("Standard input (stdin) must be a string.")
+    elif len(raw_stdin.encode("utf-8")) > MAX_STDIN_BYTES:
+        raise ValueError("Standard input (stdin) exceeds maximum allowed size of 16 KB.")
+    else:
+        stdin_val = raw_stdin
+    normalized["stdin"] = stdin_val
+
+    has_lang_key = "language" in normalized and normalized.get("language") is not None
+    has_lang_id_key = "languageId" in normalized and normalized.get("languageId") is not None
+
+    resolved_from_name: Optional[int] = None
+    resolved_from_id: Optional[int] = None
+
+    if has_lang_key:
+        raw_lang = normalized.get("language")
+        if not isinstance(raw_lang, str):
+            raise ValueError(
+                f"Unsupported language: '{raw_lang}'. Allowed: {', '.join(ALLOWED_LANGUAGES.keys())}."
+            )
+        lang_norm = raw_lang.strip().lower()
+        if lang_norm not in ALLOWED_LANGUAGES:
+            raise ValueError(
+                f"Unsupported language: '{raw_lang}'. Allowed: {', '.join(ALLOWED_LANGUAGES.keys())}."
+            )
+        resolved_from_name = ALLOWED_LANGUAGES[lang_norm]
+
+    if has_lang_id_key:
+        raw_lang_id = normalized.get("languageId")
+        if isinstance(raw_lang_id, bool):
+            raise ValueError(
+                f"Unsupported languageId: '{raw_lang_id}'. Allowed IDs: {sorted(ALLOWED_LANGUAGE_IDS.keys())}."
+            )
+        parsed_id: Optional[int] = None
+        if isinstance(raw_lang_id, int):
+            parsed_id = raw_lang_id
+        elif isinstance(raw_lang_id, str):
+            try:
+                parsed_id = int(raw_lang_id.strip())
+            except ValueError:
+                parsed_id = None
+        if parsed_id is None or parsed_id not in ALLOWED_LANGUAGE_IDS:
+            raise ValueError(
+                f"Unsupported languageId: '{raw_lang_id}'. Allowed IDs: {sorted(ALLOWED_LANGUAGE_IDS.keys())}."
+            )
+        resolved_from_id = parsed_id
+
+    if resolved_from_name is not None and resolved_from_id is not None:
+        if resolved_from_name != resolved_from_id:
+            raise ValueError(
+                f"Conflicting language ('{normalized.get('language')}') and languageId ({normalized.get('languageId')})."
+            )
+        canonical_lang = ALLOWED_LANGUAGE_IDS[resolved_from_name]
+    elif resolved_from_id is not None:
+        canonical_lang = ALLOWED_LANGUAGE_IDS[resolved_from_id]
+    elif resolved_from_name is not None:
+        canonical_lang = ALLOWED_LANGUAGE_IDS[resolved_from_name]
+    else:
+        canonical_lang = "python"
+
+    normalized["language"] = canonical_lang
+    normalized["languageId"] = ALLOWED_LANGUAGES[canonical_lang]
+    return normalized
+
+
 class CodingService:
     @classmethod
     async def get_patterns(cls) -> List[Dict[str, Any]]:
@@ -102,9 +198,16 @@ class CodingService:
         return serialize_doc(problem)
 
     @classmethod
-    async def _evaluate_test_cases(cls, code: str, language: str, test_cases: List[Dict[str, Any]], mask_hidden: bool = False) -> Dict[str, Any]:
+    async def _evaluate_test_cases(
+        cls,
+        code: str,
+        language: str,
+        test_cases: List[Dict[str, Any]],
+        mask_hidden: bool = False,
+        custom_stdin: str = "",
+    ) -> Dict[str, Any]:
         if not test_cases:
-            single_res = await judge0_service.execute(code, language, "")
+            single_res = await judge0_service.execute(code, language, custom_stdin)
             st = single_res.get("status", "Unknown")
             return {
                 "status": st,
@@ -208,13 +311,12 @@ class CodingService:
         - NEVER modifies mistakes (db['mistakes']) or user progress history.
         - Usable for continuous candidate experimentation without polluting records.
         """
-        problem_id = payload.get("problemId")
-        code = payload.get("code", "")
-        language = payload.get("language", "python")
-        hint_level = payload.get("hintLevel", 0)
-
-        if not code or not code.strip():
-            raise ValueError("Source code is required.")
+        validated = validate_coding_payload(payload)
+        problem_id = validated.get("problemId")
+        code = validated["code"]
+        language = validated["language"]
+        stdin_val = validated["stdin"]
+        hint_level = validated.get("hintLevel", 0)
 
         db = get_database()
         problem = None
@@ -225,7 +327,13 @@ class CodingService:
         # Filter strictly to visible sample test cases
         visible_test_cases = [tc for tc in all_test_cases if not tc.get("isHidden", False)]
 
-        eval_res = await cls._evaluate_test_cases(code, language, visible_test_cases, mask_hidden=False)
+        eval_res = await cls._evaluate_test_cases(
+            code,
+            language,
+            visible_test_cases,
+            mask_hidden=False,
+            custom_stdin=stdin_val,
+        )
         status_val = eval_res["status"]
 
         # ZERO persistence for Run Code: preserve candidate history
@@ -368,15 +476,13 @@ class CodingService:
         if not user_id:
             raise ValueError("Authentication required for official solution submission.")
 
-        problem_id = payload.get("problemId")
-        code = payload.get("code", "")
-        language = payload.get("language", "python")
-        hint_level = payload.get("hintLevel", 0)
-        client_key = payload.get("idempotencyKey") or payload.get("idempotency_key")
+        validated = validate_coding_payload(payload)
+        problem_id = validated.get("problemId")
+        code = validated["code"]
+        language = validated["language"]
+        hint_level = validated.get("hintLevel", 0)
+        client_key = validated.get("idempotencyKey") or validated.get("idempotency_key")
         idempotency_key = client_key.strip() if (isinstance(client_key, str) and client_key.strip()) else None
-
-        if not code or not code.strip():
-            raise ValueError("Source code is required.")
 
         db = get_database()
         problem = None

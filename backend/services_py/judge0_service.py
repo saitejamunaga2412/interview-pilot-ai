@@ -18,6 +18,11 @@ def _b64_decode(val: Optional[str]) -> Optional[str]:
     except Exception:
         return val
 
+MAX_CODE_BYTES = 64 * 1024  # 65536 UTF-8 bytes
+MAX_STDIN_BYTES = 16 * 1024  # 16384 UTF-8 bytes
+
+ALLOWED_LANGUAGE_IDS = {71, 63, 74, 62, 54, 50}
+
 LANGUAGE_MAP = {
     "python": 71,
     "python3": 71,
@@ -43,15 +48,21 @@ class Judge0Service:
         return bool(self.base_url and self.base_url.startswith("http"))
 
     def resolve_language_id(self, lang: Any) -> int:
-        if isinstance(lang, int) and lang > 0:
-            return lang
+        if isinstance(lang, bool):
+            raise ValueError(f"Unsupported language: '{lang}'. Supported: python, javascript, java, cpp, c, typescript.")
+        if isinstance(lang, int):
+            if lang in ALLOWED_LANGUAGE_IDS:
+                return lang
+            raise ValueError(f"Unsupported language ID: '{lang}'. Allowed IDs: {sorted(ALLOWED_LANGUAGE_IDS)}.")
         if isinstance(lang, str):
             try:
-                parsed = int(lang)
-                if parsed > 0:
+                parsed = int(lang.strip())
+                if parsed in ALLOWED_LANGUAGE_IDS:
                     return parsed
-            except ValueError:
-                pass
+                raise ValueError(f"Unsupported language ID: '{lang}'. Allowed IDs: {sorted(ALLOWED_LANGUAGE_IDS)}.")
+            except ValueError as err:
+                if "Unsupported language ID" in str(err):
+                    raise
             normalized = lang.strip().lower()
             if normalized in LANGUAGE_MAP:
                 return LANGUAGE_MAP[normalized]
@@ -92,13 +103,23 @@ class Judge0Service:
         }
 
     async def execute(self, source_code: str, language: str, stdin: str = "") -> Dict[str, Any]:
-        if not source_code or not source_code.strip():
+        if not isinstance(source_code, str) or not source_code.strip():
             raise ValueError("Source code is required.")
+        if len(source_code.encode("utf-8")) > MAX_CODE_BYTES:
+            raise ValueError("Source code exceeds maximum allowed size of 64 KB.")
+        stdin_str = stdin or ""
+        if not isinstance(stdin_str, str):
+            raise ValueError("Standard input (stdin) must be a string.")
+        if len(stdin_str.encode("utf-8")) > MAX_STDIN_BYTES:
+            raise ValueError("Standard input (stdin) exceeds maximum allowed size of 16 KB.")
 
         lang_id = self.resolve_language_id(language)
 
         import os
-        if os.environ.get("MOCK_JUDGE0", "").lower() in ("true", "1"):
+        mock_requested = os.environ.get("MOCK_JUDGE0", "").lower() in ("true", "1")
+        if mock_requested and settings.canonical_env == "production":
+            logger.error("[Judge0 Security] MOCK_JUDGE0=true ignored because canonical_env is 'production'.")
+        if mock_requested and settings.canonical_env != "production":
             clean_stdin = (stdin or "").strip()
             mock_map = {
                 "3 2 1 5 1 3 2": "9",
@@ -155,7 +176,10 @@ class Judge0Service:
             payload = {
                 "source_code": _b64_encode(source_code),
                 "language_id": lang_id,
-                "stdin": _b64_encode(stdin or "")
+                "stdin": _b64_encode(stdin_str),
+                "cpu_time_limit": 5.0,
+                "wall_time_limit": 10.0,
+                "memory_limit": 256000,
             }
             try:
                 resp = await client.post(url, json=payload, headers=self.get_headers())
