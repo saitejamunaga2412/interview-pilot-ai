@@ -685,7 +685,12 @@ async def get_profile(current_user: Dict[str, Any] = Depends(get_current_user)):
     }
 
 @router.post("/logout")
-async def logout():
+async def logout(current_user: Dict[str, Any] = Depends(get_current_user)):
+    db = get_database()
+    await db["users"].update_one(
+        {"_id": to_object_id(current_user["id"])},
+        {"$inc": {"tokenVersion": 1}},
+    )
     return {
         "success": True,
         "message": "Logged out successfully"

@@ -1251,3 +1251,135 @@ async def test_sec05_judge0_and_global_exception_handler_scrub_secrets(monkeypat
         settings.ENVIRONMENT = orig_environment
 
     assert redact_secrets(None) == ""
+
+
+# ---------------------------------------------------------------------------
+# SEC-02: Stateful JWT revocation on POST /api/auth/logout
+# ---------------------------------------------------------------------------
+
+def _create_sec02_user():
+    import os
+    from bson import ObjectId
+    from pymongo import MongoClient
+    from core.security import hash_password
+    from core.database import validate_database_safety
+
+    uri = os.environ.get("MONGO_URI", "mongodb://127.0.0.1:27017/interview_ai_test")
+    db_name = os.environ.get("DB_NAME", "interview_ai_test")
+    validate_database_safety(target_db_name=db_name, mongo_uri=uri)
+    assert db_name == "interview_ai_test", f"Refusing non-test DB: {db_name}"
+    mongo = MongoClient(uri)
+    db = mongo[db_name]
+    uid = str(ObjectId())
+    email = f"phase1_sec02_{uid}@interviewpilot.io"
+    password = "StrongTestPassword!123"
+    db["users"].insert_one({
+        "_id": ObjectId(uid),
+        "name": "SEC-02 Test User",
+        "email": email,
+        "password": hash_password(password),
+        "role": "student",
+        "isActive": True,
+        "tokenVersion": 0,
+    })
+    return mongo, db, uid, email, password
+
+
+def test_sec02_logout_requires_auth():
+    with TestClient(app) as client:
+        res = client.post("/api/auth/logout")
+        assert res.status_code == 401
+        res_bad = client.post(
+            "/api/auth/logout",
+            headers={"Authorization": "Bearer not-a-valid-jwt"},
+        )
+        assert res_bad.status_code == 401
+
+
+def test_sec02_logout_increments_token_version_and_revokes_prior_jwt():
+    from bson import ObjectId
+
+    mongo, db, uid, email, password = _create_sec02_user()
+    try:
+        with TestClient(app) as client:
+            login_res = client.post(
+                "/api/auth/login",
+                json={"email": email, "password": password},
+            )
+            assert login_res.status_code == 200, login_res.text
+            old_token = login_res.json()["data"]["token"]
+            old_headers = {"Authorization": f"Bearer {old_token}"}
+
+            # Prior token works before logout
+            assert client.get("/api/auth/profile", headers=old_headers).status_code == 200
+            assert client.get("/api/profile", headers=old_headers).status_code == 200
+
+            # Logout succeeds and increments tokenVersion
+            logout_res = client.post("/api/auth/logout", headers=old_headers)
+            assert logout_res.status_code == 200, logout_res.text
+            assert logout_res.json() == {
+                "success": True,
+                "message": "Logged out successfully",
+            }
+            user_doc = db["users"].find_one({"_id": ObjectId(uid)})
+            assert user_doc["tokenVersion"] == 1
+
+            # Old JWT is immediately rejected across protected routes and repeat logout
+            assert client.get("/api/auth/profile", headers=old_headers).status_code == 401
+            assert client.get("/api/profile", headers=old_headers).status_code == 401
+            assert client.post("/api/auth/logout", headers=old_headers).status_code == 401
+
+            # Fresh login issues a new token with tokenVersion=1 that succeeds
+            relogin_res = client.post(
+                "/api/auth/login",
+                json={"email": email, "password": password},
+            )
+            assert relogin_res.status_code == 200, relogin_res.text
+            new_token = relogin_res.json()["data"]["token"]
+            new_headers = {"Authorization": f"Bearer {new_token}"}
+            assert client.get("/api/auth/profile", headers=new_headers).status_code == 200
+            assert client.get("/api/profile", headers=new_headers).status_code == 200
+            # Old token remains rejected
+            assert client.get("/api/auth/profile", headers=old_headers).status_code == 401
+    finally:
+        db["users"].delete_one({"_id": ObjectId(uid)})
+        mongo.close()
+
+
+@pytest.mark.asyncio
+async def test_sec02_concurrent_logout_and_protected_requests():
+    import asyncio
+    from bson import ObjectId
+    from httpx import AsyncClient, ASGITransport
+
+    mongo, db, uid, email, password = _create_sec02_user()
+    try:
+        async with AsyncClient(
+            transport=ASGITransport(app=app),
+            base_url="http://testserver",
+        ) as client:
+            login_res = await client.post(
+                "/api/auth/login",
+                json={"email": email, "password": password},
+            )
+            assert login_res.status_code == 200, login_res.text
+            old_token = login_res.json()["data"]["token"]
+            old_headers = {"Authorization": f"Bearer {old_token}"}
+
+            results = await asyncio.gather(
+                client.post("/api/auth/logout", headers=old_headers),
+                client.get("/api/auth/profile", headers=old_headers),
+                client.get("/api/profile", headers=old_headers),
+            )
+            assert results[0].status_code == 200
+            assert all(r.status_code in (200, 401) for r in results[1:])
+
+            # Every request evaluated after logout completes must return 401
+            post_logout_profile = await client.get("/api/auth/profile", headers=old_headers)
+            post_logout_api_profile = await client.get("/api/profile", headers=old_headers)
+            assert post_logout_profile.status_code == 401
+            assert post_logout_api_profile.status_code == 401
+            assert db["users"].find_one({"_id": ObjectId(uid)})["tokenVersion"] == 1
+    finally:
+        db["users"].delete_one({"_id": ObjectId(uid)})
+        mongo.close()
