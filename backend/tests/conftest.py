@@ -3,7 +3,7 @@ import os
 import logging
 import uuid
 from pathlib import Path
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit, urlunsplit
 from pymongo import MongoClient
 import pymongo.collection
 from bson import ObjectId
@@ -380,8 +380,12 @@ settings.ENVIRONMENT = ""
 os.environ["TESTING"] = "true"
 os.environ["ENV"] = "test"
 os.environ["ENVIRONMENT"] = "test"
-if "/interview_ai" in settings.MONGO_URI and not settings.MONGO_URI.endswith(f"/{TEST_DB_NAME}"):
-    settings.MONGO_URI = settings.MONGO_URI.replace("/interview_ai", f"/{TEST_DB_NAME}")
+_split_uri = urlsplit(settings.MONGO_URI)
+_current_db_path = (_split_uri.path or "").lstrip("/")
+if _current_db_path in ("interview_ai", "interview_ai_uat"):
+    settings.MONGO_URI = urlunsplit(
+        (_split_uri.scheme, _split_uri.netloc, f"/{TEST_DB_NAME}", _split_uri.query, _split_uri.fragment)
+    )
 
 # Strict parsed URI and environment validation
 parsed_uri = urlparse(settings.MONGO_URI)
