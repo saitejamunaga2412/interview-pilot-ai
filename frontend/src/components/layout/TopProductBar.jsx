@@ -504,7 +504,7 @@ export default function TopProductBar({ onMobileMenuToggle, isMobileMenuOpen }) 
                 <div className="p-1.5">
                   <button
                     type="button"
-                    onClick={() => { setProfileOpen(false); logout(); navigate("/login"); }}
+                    onClick={async () => { setProfileOpen(false); await logout(); navigate("/login"); }}
                     className="w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-error-600 dark:text-error-400 hover:bg-error-500/10 text-left text-xs font-semibold cursor-pointer transition-colors"
                   >
                     <LogOut className="w-4 h-4" />

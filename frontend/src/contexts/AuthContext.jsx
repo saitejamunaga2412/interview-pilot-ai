@@ -1,5 +1,20 @@
 import { createContext, useContext, useEffect, useMemo, useState } from "react";
 import API from "../services/api";
+import { clearDashboardCache } from "../hooks/useDashboardData";
+
+// Draft keys are not account-namespaced; clearing all matching keys on logout
+// is an intentional shared-browser privacy tradeoff to prevent cross-user leakage
+// while preserving unrelated preferences such as theme.
+function clearUserDraftStorage() {
+  Object.keys(localStorage)
+    .filter(
+      (k) =>
+        k.startsWith("coding:draft:") ||
+        k.startsWith("interview:draft:") ||
+        k.startsWith("interview:completed:")
+    )
+    .forEach((k) => localStorage.removeItem(k));
+}
 
 export const AuthContext = createContext(null);
 
@@ -19,6 +34,8 @@ export function AuthProvider({ children }) {
   useEffect(() => {
     const handleUnauthorized = () => {
       localStorage.removeItem("token");
+      clearUserDraftStorage();
+      clearDashboardCache();
       setToken(null);
       setUser(null);
       setAuthLoading(false);
@@ -73,11 +90,21 @@ export function AuthProvider({ children }) {
     setAuthLoading(false);
   };
 
-  const logout = () => {
-    localStorage.removeItem("token");
-    setToken(null);
-    setUser(null);
-    setAuthLoading(false);
+  const logout = async () => {
+    try {
+      if (localStorage.getItem("token")) {
+        await API.post("/auth/logout");
+      }
+    } catch {
+      // Best-effort server revocation; always clear local session state below.
+    } finally {
+      localStorage.removeItem("token");
+      clearUserDraftStorage();
+      clearDashboardCache();
+      setToken(null);
+      setUser(null);
+      setAuthLoading(false);
+    }
   };
 
   const refreshProfile = async () => {
