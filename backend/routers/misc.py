@@ -28,7 +28,7 @@ async def get_health():
     return {
         "status": "healthy" if is_healthy else "unhealthy",
         "timestamp": datetime.utcnow().isoformat(),
-        "environment": settings.ENVIRONMENT or settings.ENV,
+        "environment": settings.canonical_env,
         "database": db.name,
         "services": {
             "database": db_status,

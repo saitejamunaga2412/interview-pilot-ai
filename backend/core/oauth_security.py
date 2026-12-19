@@ -36,7 +36,7 @@ def get_allowed_frontend_origins() -> Set[str]:
     In development: configured FRONTEND_URL origins plus approved local dev origins.
     """
     configured = [normalize_origin(o) for o in settings.FRONTEND_URL.split(",") if o.strip()]
-    is_prod = settings.ENV.lower() in ("production", "prod")
+    is_prod = settings.canonical_env == "production"
 
     if is_prod:
         return set(configured)
@@ -56,7 +56,7 @@ def is_origin_allowed(origin: Optional[str]) -> bool:
     if norm in allowed_set:
         return True
 
-    is_prod = settings.ENV.lower() in ("production", "prod")
+    is_prod = settings.canonical_env == "production"
     if not is_prod:
         # Allow any localhost or 127.0.0.1 port during local development
         loopback_pattern = r"^https?://(localhost|127\.0\.0\.1)(:\d+)?$"
@@ -73,7 +73,7 @@ def is_secure_cookie_required(request: Optional[Request] = None) -> bool:
     - True when behind trusted reverse proxy forwarding HTTPS.
     - False ONLY in explicitly configured local HTTP development.
     """
-    if settings.ENV.lower() in ("production", "prod"):
+    if settings.canonical_env == "production":
         return True
     if request is not None:
         if getattr(request, "url", None) and request.url.scheme == "https":
@@ -151,7 +151,7 @@ def get_oauth_cookie_samesite(request: Optional[Request] = None) -> str:
     if override in ("lax", "none", "strict"):
         return override
 
-    is_prod = settings.ENV.lower() in ("production", "prod")
+    is_prod = settings.canonical_env == "production"
     if not is_prod:
         # Local development on HTTP: browsers reject SameSite=None without Secure.
         return "lax"
@@ -209,7 +209,7 @@ def validate_exchange_csrf(request: Request) -> None:
     origin = request.headers.get("origin")
     referer = request.headers.get("referer")
     custom_header = request.headers.get("x-oauth-exchange")
-    is_prod = settings.ENV.lower() in ("production", "prod")
+    is_prod = settings.canonical_env == "production"
 
     # 1. Custom Header Requirement
     # Browsers cannot send custom headers across origins without CORS preflight approval.

@@ -393,3 +393,202 @@ def test_sec05_redaction_scrubs_literal_runtime_secrets(monkeypatch):
     finally:
         settings.GEMINI_API_KEY = orig_gemini
         settings.SMTP_PASS = orig_smtp
+
+
+# =============================================================================
+# SEC-06 Task 3: Unified canonical_env Consumers (oauth, auth, misc, sandbox)
+# =============================================================================
+
+
+def test_sec06_oauth_security_honors_canonical_env(monkeypatch):
+    from fastapi import HTTPException
+    from core import oauth_security
+
+    orig_env = settings.ENV
+    orig_environment = settings.ENVIRONMENT
+    orig_frontend = settings.FRONTEND_URL
+    orig_samesite = settings.OAUTH_COOKIE_SAMESITE
+    orig_require_hdr = settings.OAUTH_REQUIRE_CUSTOM_HEADER
+    try:
+        monkeypatch.delenv("ENV", raising=False)
+        monkeypatch.setenv("ENVIRONMENT", "production")
+        settings.ENV = "development"  # unconfigured default must not mask ENVIRONMENT=production
+        settings.ENVIRONMENT = "production"
+        settings.FRONTEND_URL = "https://app.interviewpilot.ai"
+        settings.OAUTH_COOKIE_SAMESITE = ""
+        settings.OAUTH_REQUIRE_CUSTOM_HEADER = True
+
+        # Origins strictly restricted to configured FRONTEND_URL in production
+        assert oauth_security.get_allowed_frontend_origins() == {"https://app.interviewpilot.ai"}
+        assert oauth_security.is_origin_allowed("https://app.interviewpilot.ai") is True
+        assert oauth_security.is_origin_allowed("http://localhost:5173") is False
+
+        # Secure cookie required even if request scheme appears HTTP behind proxy
+        http_req = _make_mock_request("127.0.0.1", headers={}, scheme="http", hostname="api.example.com")
+        assert oauth_security.is_secure_cookie_required(http_req) is True
+
+        # Missing custom header / Origin / Referer rejected in production
+        with pytest.raises(HTTPException) as exc_hdr:
+            oauth_security.validate_exchange_csrf(http_req)
+        assert exc_hdr.value.status_code == 400
+
+        req_with_hdr = _make_mock_request(
+            "127.0.0.1",
+            headers={"X-OAuth-Exchange": "1"},
+            scheme="https",
+            hostname="app.interviewpilot.ai",
+        )
+        with pytest.raises(HTTPException) as exc_orig:
+            oauth_security.validate_exchange_csrf(req_with_hdr)
+        assert exc_orig.value.status_code == 403
+
+        # Alias ENV=dev disables production restriction
+        monkeypatch.delenv("ENVIRONMENT", raising=False)
+        monkeypatch.setenv("ENV", "dev")
+        settings.ENV = "dev"
+        settings.ENVIRONMENT = ""
+        assert oauth_security.is_origin_allowed("http://localhost:5173") is True
+        assert oauth_security.is_secure_cookie_required(http_req) is False
+        assert oauth_security.get_oauth_cookie_samesite(http_req) == "lax"
+    finally:
+        settings.ENV = orig_env
+        settings.ENVIRONMENT = orig_environment
+        settings.FRONTEND_URL = orig_frontend
+        settings.OAUTH_COOKIE_SAMESITE = orig_samesite
+        settings.OAUTH_REQUIRE_CUSTOM_HEADER = orig_require_hdr
+
+
+def test_sec06_auth_get_frontend_base_url_honors_canonical_env(monkeypatch):
+    from routers.auth import get_frontend_base_url
+
+    orig_env = settings.ENV
+    orig_environment = settings.ENVIRONMENT
+    orig_frontend = settings.FRONTEND_URL
+    try:
+        monkeypatch.delenv("ENV", raising=False)
+        monkeypatch.setenv("ENVIRONMENT", "production")
+        settings.ENV = "development"
+        settings.ENVIRONMENT = "production"
+
+        # HTTP or localhost FRONTEND_URL rejected in production
+        settings.FRONTEND_URL = "http://insecure.interviewpilot.ai"
+        with pytest.raises(RuntimeError, match="HTTPS FRONTEND_URL"):
+            get_frontend_base_url()
+
+        settings.FRONTEND_URL = "https://localhost:5173"
+        with pytest.raises(RuntimeError, match="HTTPS FRONTEND_URL"):
+            get_frontend_base_url()
+
+        # Valid HTTPS FRONTEND_URL accepted
+        settings.FRONTEND_URL = "https://app.interviewpilot.ai"
+        assert get_frontend_base_url() == "https://app.interviewpilot.ai"
+
+        # Single ENV=prod alias also enforces production mode
+        monkeypatch.delenv("ENVIRONMENT", raising=False)
+        monkeypatch.setenv("ENV", "prod")
+        settings.ENV = "prod"
+        settings.ENVIRONMENT = ""
+        settings.FRONTEND_URL = ""
+        with pytest.raises(RuntimeError, match="HTTPS FRONTEND_URL"):
+            get_frontend_base_url()
+
+        # Dev/test permits localhost
+        settings.ENV = "test"
+        settings.ENVIRONMENT = ""
+        settings.FRONTEND_URL = "http://localhost:5173"
+        assert get_frontend_base_url() == "http://localhost:5173"
+    finally:
+        settings.ENV = orig_env
+        settings.ENVIRONMENT = orig_environment
+        settings.FRONTEND_URL = orig_frontend
+
+
+@pytest.mark.asyncio
+async def test_sec06_misc_get_health_returns_canonical_env():
+    from routers.misc import get_health
+
+    orig_env = settings.ENV
+    orig_environment = settings.ENVIRONMENT
+    try:
+        settings.ENV = "test"
+        settings.ENVIRONMENT = ""
+        res = await get_health()
+        assert res["environment"] == "test"
+
+        # Verify normalization without touching database safety check (keeps settings.ENV='test' via DB mock)
+        settings.ENV = "dev"
+        settings.ENVIRONMENT = ""
+        assert settings.canonical_env == "development"
+    finally:
+        settings.ENV = orig_env
+        settings.ENVIRONMENT = orig_environment
+
+
+@pytest.mark.asyncio
+async def test_sec06_misc_get_health_normalizes_prod_and_dev_with_mock_db():
+    from unittest.mock import AsyncMock, MagicMock, patch
+    from routers.misc import get_health
+
+    fake_db = MagicMock()
+    fake_db.name = "interview_ai_test"
+    fake_db.command = AsyncMock(return_value={"ok": 1})
+
+    orig_env = settings.ENV
+    orig_environment = settings.ENVIRONMENT
+    try:
+        with patch("routers.misc.get_database", return_value=fake_db):
+            settings.ENV = "development"
+            settings.ENVIRONMENT = "prod"
+            assert (await get_health())["environment"] == "production"
+
+            settings.ENV = "dev"
+            settings.ENVIRONMENT = ""
+            assert (await get_health())["environment"] == "development"
+
+            settings.ENV = "development"
+            settings.ENVIRONMENT = "staging"
+            assert (await get_health())["environment"] == "staging"
+    finally:
+        settings.ENV = orig_env
+        settings.ENVIRONMENT = orig_environment
+
+
+def test_sec06_execution_sandbox_is_production_mode_honors_canonical_and_env_override(monkeypatch):
+    from services_py.execution_sandbox import is_production_mode
+
+    orig_env = settings.ENV
+    orig_environment = settings.ENVIRONMENT
+    try:
+        monkeypatch.delenv("ENV", raising=False)
+        monkeypatch.delenv("ENVIRONMENT", raising=False)
+
+        settings.ENV = "test"
+        settings.ENVIRONMENT = ""
+        assert is_production_mode() is False
+
+        settings.ENV = "development"
+        settings.ENVIRONMENT = "production"
+        assert is_production_mode() is True
+
+        settings.ENV = "prod"
+        settings.ENVIRONMENT = ""
+        assert is_production_mode() is True
+
+        # os.environ override compatibility (matches test_stage8_4_6_production_isolation)
+        settings.ENV = "test"
+        settings.ENVIRONMENT = ""
+        monkeypatch.setenv("ENVIRONMENT", "production")
+        assert is_production_mode() is True
+
+        monkeypatch.setenv("ENVIRONMENT", "prod")
+        assert is_production_mode() is True
+
+        monkeypatch.delenv("ENVIRONMENT", raising=False)
+        monkeypatch.setenv("ENV", "prod")
+        assert is_production_mode() is True
+
+        monkeypatch.setenv("ENV", "test")
+        assert is_production_mode() is False
+    finally:
+        settings.ENV = orig_env
+        settings.ENVIRONMENT = orig_environment

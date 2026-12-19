@@ -30,10 +30,7 @@ def get_frontend_base_url(request: Optional[Request] = None) -> str:
       * Defaults to http://localhost:5173.
     - Backend ports (:5000) and backend Render domains are ALWAYS rejected in all environments.
     """
-    is_prod = (
-        (settings.ENV or "").strip().lower() in ("production", "prod") or
-        (getattr(settings, "ENVIRONMENT", "") or "").strip().lower() in ("production", "prod")
-    )
+    is_prod = settings.canonical_env == "production"
     configured_urls = [u.strip().rstrip("/") for u in (settings.FRONTEND_URL or "").split(",") if u.strip()]
 
     backend_port = getattr(settings, "PORT", 5000)

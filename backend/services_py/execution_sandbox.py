@@ -186,14 +186,19 @@ def _terminate_and_close_job(job_handle) -> None:
 
 def is_production_mode() -> bool:
     """Returns True if the runtime environment is production."""
-    env = (
-        os.environ.get("ENVIRONMENT")
-        or os.environ.get("ENV")
-        or getattr(settings, "ENVIRONMENT", "")
-        or getattr(settings, "ENV", "")
-        or "development"
-    ).strip().lower()
-    return env == "production"
+    from core.config import normalize_env
+    if settings.canonical_env == "production":
+        return True
+    # Preserve fail-closed os.environ override compatibility (e.g., runtime/test overrides)
+    for key in ("ENVIRONMENT", "ENV"):
+        raw = os.environ.get(key)
+        if raw and raw.strip():
+            try:
+                if normalize_env(raw) == "production":
+                    return True
+            except ValueError:
+                pass
+    return False
 
 
 class ExecutionSandbox:
