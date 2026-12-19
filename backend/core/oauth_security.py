@@ -76,11 +76,9 @@ def is_secure_cookie_required(request: Optional[Request] = None) -> bool:
     if settings.canonical_env == "production":
         return True
     if request is not None:
-        if getattr(request, "url", None) and request.url.scheme == "https":
+        from core.proxy_utils import get_forwarded_proto
+        if get_forwarded_proto(request) == "https":
             return True
-        if settings.TRUST_PROXY_HEADERS and getattr(request, "headers", None):
-            if request.headers.get("x-forwarded-proto") == "https":
-                return True
     return False
 
 def is_cross_site_topology(frontend_url: str, request: Optional[Request] = None) -> bool:
@@ -94,13 +92,11 @@ def is_cross_site_topology(frontend_url: str, request: Optional[Request] = None)
         fe_host = (fe_parsed.hostname or "").lower()
 
         be_host = ""
-        if request is not None and getattr(request, "headers", None):
-            if settings.TRUST_PROXY_HEADERS and request.headers.get("x-forwarded-host"):
-                be_host = request.headers.get("x-forwarded-host").split(":")[0].lower()
-            elif request.headers.get("host"):
-                be_host = request.headers.get("host").split(":")[0].lower()
-        if not be_host and request is not None and getattr(request, "url", None):
-            be_host = (request.url.hostname or "").lower()
+        if request is not None:
+            from core.proxy_utils import get_forwarded_host
+            raw_be_host = get_forwarded_host(request)
+            if raw_be_host:
+                be_host = raw_be_host.split(":")[0].lower()
         if not be_host and settings.GOOGLE_REDIRECT_URI:
             be_host = (urlparse(settings.GOOGLE_REDIRECT_URI).hostname or "").lower()
 

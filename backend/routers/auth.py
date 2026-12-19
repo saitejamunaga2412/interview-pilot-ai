@@ -341,7 +341,8 @@ async def forgot_password(req: ForgotPasswordRequest, request: Request):
     email_clean = req.email.strip().lower()
 
     # Rate limiting: Max 5 attempts per 15 minutes per target email, and max 20 per external IP
-    client_ip = request.client.host if (request.client and request.client.host) else "127.0.0.1"
+    from core.proxy_utils import get_client_ip
+    client_ip = get_client_ip(request)
     fifteen_mins_ago = datetime.utcnow() - timedelta(minutes=15)
 
     # Per-email rate limit (protects individual recipient inboxes from bombing)

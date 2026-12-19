@@ -33,16 +33,10 @@ class RateLimiterMiddleware(BaseHTTPMiddleware):
 
     def get_client_ip(self, request: Request) -> str:
         """
-        Derives client IP address.
-        If TRUST_PROXY_HEADERS is enabled in config or environment (standard for Nginx/Cloudflare deployments),
-        uses the leftmost X-Forwarded-For IP. Otherwise uses direct peer host to prevent client IP spoofing.
+        Derives client IP address via shared CIDR-gated right-to-left X-Forwarded-For parser.
         """
-        from .config import settings
-        trust_proxy = getattr(settings, "TRUST_PROXY_HEADERS", False) or os.environ.get("TRUST_PROXY_HEADERS", "").lower() in ("1", "true")
-        forwarded = request.headers.get("X-Forwarded-For")
-        if trust_proxy and forwarded:
-            return forwarded.split(",")[0].strip()
-        return request.client.host if request.client else "127.0.0.1"
+        from .proxy_utils import get_client_ip as resolve_trusted_client_ip
+        return resolve_trusted_client_ip(request)
 
     def get_client_identifier(self, request: Request) -> str:
         """
