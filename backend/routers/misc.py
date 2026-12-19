@@ -1,6 +1,7 @@
+import re
 import time
 from datetime import datetime
-from fastapi import APIRouter, Depends, Query
+from fastapi import APIRouter, Depends, HTTPException, Query
 from typing import Dict, Any, Optional
 from core.database import get_database, serialize_doc, to_object_id
 from core.config import settings
@@ -165,14 +166,21 @@ async def save_custom_exam_target(payload: Dict[str, Any], current_user: Dict[st
 
 @misc_router.get("/api/exam-patterns/similar-question/{topic_id}")
 async def get_similar_question(topic_id: str, questionId: Optional[str] = None):
+    if len(topic_id) > 100:
+        raise HTTPException(
+            status_code=400,
+            detail={"success": False, "message": "Topic query exceeds maximum length of 100 characters."},
+        )
     from core.database import get_database, serialize_doc, to_object_id
     db = get_database()
     clean_tid = topic_id.replace("-", " ")
+    escaped_tid = re.escape(topic_id)
+    escaped_clean_tid = re.escape(clean_tid)
     query: Dict[str, Any] = {
         "$or": [
-            {"topic": {"$regex": f"^{topic_id}$", "$options": "i"}},
-            {"topic": {"$regex": f"^{clean_tid}$", "$options": "i"}},
-            {"topic": {"$regex": topic_id, "$options": "i"}},
+            {"topic": {"$regex": f"^{escaped_tid}$", "$options": "i"}},
+            {"topic": {"$regex": f"^{escaped_clean_tid}$", "$options": "i"}},
+            {"topic": {"$regex": escaped_tid, "$options": "i"}},
             {"topicId": topic_id}
         ]
     }
@@ -316,8 +324,13 @@ async def get_recommendations(
 # 5. Knowledge Search
 @misc_router.get("/api/knowledge/search")
 async def search_knowledge(q: str = Query("DSA")):
+    if len(q) > 100:
+        raise HTTPException(
+            status_code=400,
+            detail={"success": False, "message": "Search query exceeds maximum length of 100 characters."},
+        )
     db = get_database()
-    topics = await db["knowledgetopics"].find({"title": {"$regex": q, "$options": "i"}}).limit(10).to_list(10)
+    topics = await db["knowledgetopics"].find({"title": {"$regex": re.escape(q), "$options": "i"}}).limit(10).to_list(10)
     return {"success": True, "data": serialize_doc(topics)}
 
 @misc_router.get("/api/knowledge/topics")

@@ -919,3 +919,149 @@ def test_sec03_global_ai_tutor_chatbot_remains_unmounted():
     for rel in ("frontend/src/App.jsx", "frontend/src/layouts/GlobalLayout.jsx"):
         text = (repo_root / rel).read_text(encoding="utf-8")
         assert "GlobalAITutor" not in text, f"GlobalAITutor must remain removed from {rel}"
+
+
+# =============================================================================
+# SEC-04 Integration: Trusted-Proxy Enforcement & $regex Escaping / Bounds
+# =============================================================================
+
+
+def test_sec04_rate_limiter_and_oauth_ignore_spoofed_headers_from_untrusted_peer(monkeypatch):
+    from fastapi import FastAPI, Request
+    from fastapi.testclient import TestClient as LocalTestClient
+    from core.rate_limiter import RateLimiterMiddleware
+    from core import oauth_security
+
+    orig_trust = settings.TRUST_PROXY_HEADERS
+    orig_ips = settings.TRUSTED_PROXY_IPS
+    orig_env = settings.ENV
+    orig_environment = settings.ENVIRONMENT
+    try:
+        monkeypatch.delenv("TRUST_PROXY_HEADERS", raising=False)
+        monkeypatch.delenv("TRUSTED_PROXY_IPS", raising=False)
+        settings.TRUST_PROXY_HEADERS = True
+        settings.TRUSTED_PROXY_IPS = "10.0.0.0/24"
+        settings.ENV = "development"
+        settings.ENVIRONMENT = ""
+
+        # Untrusted peer spoofing X-Forwarded-Proto: https -> still False (http)
+        spoof_req = _make_mock_request(
+            client_host="203.0.113.9",
+            headers={"X-Forwarded-Proto": "https", "X-Forwarded-Host": "evil.example.com", "Host": "localhost:5000"},
+            scheme="http",
+            hostname="localhost",
+        )
+        assert oauth_security.is_secure_cookie_required(spoof_req) is False
+
+        # Trusted peer inside 10.0.0.0/24 -> honors X-Forwarded-Proto: https
+        trusted_req = _make_mock_request(
+            client_host="10.0.0.7",
+            headers={"X-Forwarded-Proto": "https", "X-Forwarded-Host": "app.interviewpilot.ai"},
+            scheme="http",
+            hostname="internal",
+        )
+        assert oauth_security.is_secure_cookie_required(trusted_req) is True
+
+        # Adjacent peer 10.0.1.1 -> rejected as untrusted
+        adj_req = _make_mock_request(
+            client_host="10.0.1.1",
+            headers={"X-Forwarded-Proto": "https"},
+            scheme="http",
+            hostname="localhost",
+        )
+        assert oauth_security.is_secure_cookie_required(adj_req) is False
+
+        # RateLimiterMiddleware ignores spoofed X-Forwarded-For from untrusted testclient peer
+        mini = FastAPI()
+        mini.add_middleware(RateLimiterMiddleware)
+
+        @mini.post("/api/auth/forgot-password")
+        async def _fp(request: Request):
+            return {"ip": RateLimiterMiddleware._instance.get_client_ip(request)}
+
+        RateLimiterMiddleware.clear_requests()
+        c = LocalTestClient(mini)
+        for i in range(30):
+            r = c.post("/api/auth/forgot-password", headers={"X-Forwarded-For": f"198.51.100.{i + 1}"})
+            assert r.status_code == 200
+            assert r.json()["ip"] == "testclient"
+        assert c.post("/api/auth/forgot-password", headers={"X-Forwarded-For": "198.51.100.250"}).status_code == 429
+        RateLimiterMiddleware.clear_requests()
+    finally:
+        settings.TRUST_PROXY_HEADERS = orig_trust
+        settings.TRUSTED_PROXY_IPS = orig_ips
+        settings.ENV = orig_env
+        settings.ENVIRONMENT = orig_environment
+
+
+def test_sec04_forgot_password_uses_trusted_proxy_ip(monkeypatch):
+    from routers.auth import get_frontend_base_url
+    from core.proxy_utils import get_client_ip
+
+    orig_trust = settings.TRUST_PROXY_HEADERS
+    orig_ips = settings.TRUSTED_PROXY_IPS
+    try:
+        monkeypatch.delenv("TRUST_PROXY_HEADERS", raising=False)
+        monkeypatch.delenv("TRUSTED_PROXY_IPS", raising=False)
+        settings.TRUST_PROXY_HEADERS = True
+        settings.TRUSTED_PROXY_IPS = "10.0.0.0/24"
+
+        req_trusted = _make_mock_request("10.0.0.5", {"X-Forwarded-For": "203.0.113.42, 10.0.0.2"})
+        assert get_client_ip(req_trusted) == "203.0.113.42"
+        req_untrusted = _make_mock_request("198.51.100.8", {"X-Forwarded-For": "203.0.113.42"})
+        assert get_client_ip(req_untrusted) == "198.51.100.8"
+
+        # Route smoke check verifying /api/auth/forgot-password stays functional
+        with TestClient(app) as client:
+            res = client.post(
+                "/api/auth/forgot-password",
+                json={"email": "nonexistent_sec04_check@interviewpilot.io"},
+                headers={"X-Forwarded-For": "198.51.100.123"},
+            )
+            assert res.status_code == 200
+            assert res.json()["success"] is True
+        assert get_frontend_base_url()
+    finally:
+        settings.TRUST_PROXY_HEADERS = orig_trust
+        settings.TRUSTED_PROXY_IPS = orig_ips
+
+
+def test_sec04_regex_escaping_and_100_char_bounds(sec01_user_and_problem):
+    # Metacharacters (including regex quantifiers & UTF-8) safely accepted up to 100 chars
+    meta_100 = ".*+?^$[](){}|é" + ("a" * (100 - 14))
+    assert len(meta_100) == 100
+    too_long_101 = "a" * 101
+
+    with TestClient(app) as client:
+        # 1. /api/knowledge/search
+        r_ok = client.get("/api/knowledge/search", params={"q": meta_100})
+        assert r_ok.status_code == 200
+        assert r_ok.json()["success"] is True
+
+        r_bad = client.get("/api/knowledge/search", params={"q": too_long_101})
+        assert r_bad.status_code == 400
+
+        # 2. /api/exam-patterns/similar-question/{topic_id}
+        r_sim_ok = client.get("/api/exam-patterns/similar-question/" + ("a" * 100))
+        assert r_sim_ok.status_code == 200
+
+        r_sim_meta = client.get("/api/exam-patterns/similar-question/(a+)+$")
+        assert r_sim_meta.status_code == 200
+
+        r_sim_bad = client.get("/api/exam-patterns/similar-question/" + too_long_101)
+        assert r_sim_bad.status_code == 400
+
+        # 3. /api/projects?status=...
+        r_proj_ok = client.get(
+            "/api/projects",
+            params={"status": meta_100},
+            headers=sec01_user_and_problem["headers"],
+        )
+        assert r_proj_ok.status_code == 200
+
+        r_proj_bad = client.get(
+            "/api/projects",
+            params={"status": too_long_101},
+            headers=sec01_user_and_problem["headers"],
+        )
+        assert r_proj_bad.status_code == 400
