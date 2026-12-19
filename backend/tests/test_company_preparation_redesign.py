@@ -433,10 +433,9 @@ def test_24_mentor_request_authentication_and_contract(sync_db):
     assert res_auth.json()["success"] is True
     assert "reply" in res_auth.json()["data"]
 
-    # Request without auth token is also accepted gracefully via optional user contract
+    # Request without auth token must be rejected with HTTP 401 (SEC-03 / D-05)
     res_unauth = client.post("/api/company/mentor-chat", json=payload)
-    assert res_unauth.status_code == 200
-    assert res_unauth.json()["success"] is True
+    assert res_unauth.status_code == 401
 
 # -----------------------------------------------------------------------------
 # Regression & Compatibility (Tests 25-29)

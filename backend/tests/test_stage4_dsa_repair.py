@@ -233,7 +233,7 @@ async def test_code_execution_evaluation_logic():
         assert exec_res["failedCount"] == 4
 
 # 8. Code execution API endpoint
-def test_code_execution_api_endpoint(client):
+def test_code_execution_api_endpoint(client, user_tokens):
     async def mock_exec(source_code, language, stdin):
         return {
             "status": "Accepted",
@@ -249,7 +249,7 @@ def test_code_execution_api_endpoint(client):
             "language": "python",
             "code": "print(1)"
         }
-        resp = client.post("/api/coding/execute", json=payload)
+        resp = client.post("/api/coding/execute", json=payload, headers=user_tokens["headers_a"])
         assert resp.status_code == 200
         data = resp.json()
         assert data["success"] is True
@@ -261,30 +261,53 @@ def test_submission_and_user_isolation(client, user_tokens, sync_db):
     user_a = user_tokens["user_a_id"]
     user_b = user_tokens["user_b_id"]
 
-    # Clear prior submissions for these test users
+    # Clear prior submissions and idempotency claims for these test users
     sync_db["submissions"].delete_many({"userId": {"$in": [user_a, user_b]}})
+    sync_db["submission_claims"].delete_many({"userId": {"$in": [user_a, user_b]}})
 
-    # User A submits
+    prob_a = sync_db["questions"].find_one({"_id": ObjectId(ID_SLIDING_WINDOW)}) or {}
+    expected_map_a = {
+        (tc.get("input") or ""): (tc.get("expectedOutput") or "")
+        for tc in (prob_a.get("testCases") or [])
+    }
+
+    async def mock_exec_accept(source_code, language, stdin):
+        return {
+            "status": "Accepted",
+            "stdout": expected_map_a.get(stdin, ""),
+            "stderr": None,
+            "time": "0.01",
+            "memory": 512,
+        }
+
+    async def mock_exec_wrong(source_code, language, stdin):
+        return {
+            "status": "Accepted",
+            "stdout": "__WRONG_OUTPUT__",
+            "stderr": None,
+            "time": "0.01",
+            "memory": 512,
+        }
+
+    # User A submits (evaluated authoritatively to Accepted via mocked Judge0)
     sub_payload_a = {
         "problemId": ID_SLIDING_WINDOW,
-        "topic": "Sliding Window",
-        "status": "Accepted",
         "code": "def maxSubArrayOfSizeK(): return 9",
         "language": "python"
     }
-    resp_a = client.post("/api/coding/submissions", json=sub_payload_a, headers=user_tokens["headers_a"])
+    with patch.object(judge0_service, "execute", side_effect=mock_exec_accept):
+        resp_a = client.post("/api/coding/submissions", json=sub_payload_a, headers=user_tokens["headers_a"])
     assert resp_a.status_code == 200
     assert resp_a.json()["success"] is True
 
-    # User B submits
+    # User B submits (evaluated authoritatively to Wrong Answer via mocked Judge0)
     sub_payload_b = {
         "problemId": ID_TWO_POINTERS,
-        "topic": "Two Pointers",
-        "status": "Wrong Answer",
         "code": "def hasTargetPair(): return 0",
         "language": "python"
     }
-    resp_b = client.post("/api/coding/submissions", json=sub_payload_b, headers=user_tokens["headers_b"])
+    with patch.object(judge0_service, "execute", side_effect=mock_exec_wrong):
+        resp_b = client.post("/api/coding/submissions", json=sub_payload_b, headers=user_tokens["headers_b"])
     assert resp_b.status_code == 200
     assert resp_b.json()["success"] is True
 

@@ -592,3 +592,330 @@ def test_sec06_execution_sandbox_is_production_mode_honors_canonical_and_env_ove
     finally:
         settings.ENV = orig_env
         settings.ENVIRONMENT = orig_environment
+
+
+# =============================================================================
+# SEC-01 & SEC-03: Authoritative Coding Pipeline, Bounds, Auth & Rate Limits
+# =============================================================================
+
+
+@pytest.fixture
+def sec01_user_and_problem():
+    from bson import ObjectId
+    from pymongo import MongoClient
+    from core.security import create_access_token
+
+    mongo = MongoClient("mongodb://127.0.0.1:27017/interview_ai_test")
+    db = mongo["interview_ai_test"]
+    uid = str(ObjectId())
+    pid = str(ObjectId())
+
+    db["users"].insert_one({
+        "_id": ObjectId(uid),
+        "name": "Phase1 Hardening User",
+        "email": f"phase1_sec01_{uid}@interviewpilot.test",
+        "status": "active",
+        "tokenVersion": 0,
+    })
+    db["questions"].insert_one({
+        "_id": ObjectId(pid),
+        "title": "Phase1 Test Problem",
+        "type": "coding",
+        "topics": ["Arrays"],
+        "testCases": [
+            {"input": "1 2", "expectedOutput": "3", "isHidden": False},
+            {"input": "4 5", "expectedOutput": "9", "isHidden": True},
+        ],
+    })
+    token = create_access_token({"id": uid, "email": f"phase1_sec01_{uid}@interviewpilot.test", "tokenVersion": 0})
+    headers = {"Authorization": f"Bearer {token}"}
+    try:
+        yield {"user_id": uid, "problem_id": pid, "headers": headers, "token": token, "db": db}
+    finally:
+        db["submissions"].delete_many({"userId": uid})
+        db["submission_claims"].delete_many({"userId": uid})
+        db["mistakes"].delete_many({"userId": uid})
+        db["mistake_effects"].delete_many({"userId": uid})
+        db["questions"].delete_one({"_id": ObjectId(pid)})
+        db["users"].delete_one({"_id": ObjectId(uid)})
+        mongo.close()
+
+
+def test_sec01_rejects_client_supplied_status_on_submit_routes(sec01_user_and_problem):
+    with TestClient(app) as client:
+        for route in ("/api/coding/submit", "/api/coding/submissions"):
+            res = client.post(
+                route,
+                json={
+                    "problemId": sec01_user_and_problem["problem_id"],
+                    "code": "print(3)",
+                    "language": "python",
+                    "status": "Accepted",
+                    "topic": "Arrays",
+                },
+                headers=sec01_user_and_problem["headers"],
+            )
+            assert res.status_code == 400, f"Expected 400 on {route}, got {res.status_code}: {res.text}"
+            assert "forbidden" in res.json().get("detail", "").lower()
+
+
+def test_sec01_input_size_boundaries_and_language_allowlist():
+    from services_py.coding_service import validate_coding_payload
+
+    # 64 KB code boundary
+    ok_code = "a" * 65536
+    assert validate_coding_payload({"code": ok_code, "language": "python"})["language"] == "python"
+    with pytest.raises(ValueError, match="64 KB"):
+        validate_coding_payload({"code": "a" * 65537, "language": "python"})
+
+    # 16 KB stdin boundary
+    ok_stdin = "x" * 16384
+    assert validate_coding_payload({"code": "print(1)", "stdin": ok_stdin})["stdin"] == ok_stdin
+    with pytest.raises(ValueError, match="16 KB"):
+        validate_coding_payload({"code": "print(1)", "stdin": "x" * 16385})
+
+    # Allowed language names & Judge0 IDs
+    expected = {
+        "python": 71,
+        "javascript": 63,
+        "typescript": 74,
+        "java": 62,
+        "cpp": 54,
+        "c": 50,
+    }
+    for name, lid in expected.items():
+        norm_name = validate_coding_payload({"code": "print(1)", "language": name})
+        assert norm_name["language"] == name and norm_name["languageId"] == lid
+        norm_id = validate_coding_payload({"code": "print(1)", "languageId": lid})
+        assert norm_id["language"] == name and norm_id["languageId"] == lid
+        norm_both = validate_coding_payload({"code": "print(1)", "language": name, "languageId": lid})
+        assert norm_both["language"] == name
+
+    # Disallowed / mismatched languages rejected
+    for bad in (
+        {"code": "print(1)", "language": "ruby"},
+        {"code": "print(1)", "languageId": 999},
+        {"code": "print(1)", "languageId": True},
+        {"code": "print(1)", "language": "python", "languageId": 63},
+    ):
+        with pytest.raises(ValueError):
+            validate_coding_payload(bad)
+
+
+@pytest.mark.asyncio
+async def test_sec01_judge0_resource_limits_and_production_mock_guard(monkeypatch):
+    from unittest.mock import AsyncMock, MagicMock, patch
+    from services_py.judge0_service import Judge0Service
+
+    svc = Judge0Service()
+    svc.base_url = "https://judge0.example.test"
+    svc.api_key = "test-key-value"
+
+    captured = {}
+
+    fake_resp = MagicMock()
+    fake_resp.status_code = 200
+    fake_resp.json.return_value = {
+        "token": "tok_123",
+        "stdout": "Mw==\n",
+        "stderr": None,
+        "compile_output": None,
+        "time": "0.01",
+        "memory": 1024,
+        "status": {"id": 3, "description": "Accepted"},
+    }
+
+    class _FakeClient:
+        def __init__(self, *a, **kw):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def post(self, url, json=None, headers=None):
+            captured["url"] = url
+            captured["json"] = json
+            return fake_resp
+
+    monkeypatch.delenv("MOCK_JUDGE0", raising=False)
+    with patch("services_py.judge0_service.httpx.AsyncClient", _FakeClient):
+        res = await svc.execute("print(3)", "python", "1 2")
+        assert res["status"] == "Accepted"
+        assert captured["json"]["cpu_time_limit"] == 5.0
+        assert captured["json"]["wall_time_limit"] == 10.0
+        assert captured["json"]["memory_limit"] == 256000
+
+    # MOCK_JUDGE0=true MUST be ignored when canonical_env == "production"
+    orig_env = settings.ENV
+    orig_environment = settings.ENVIRONMENT
+    try:
+        settings.ENV = "production"
+        settings.ENVIRONMENT = ""
+        svc_unconf = Judge0Service()
+        svc_unconf.base_url = ""
+        monkeypatch.setenv("MOCK_JUDGE0", "true")
+        prod_res = await svc_unconf.execute("print(3)", "python", "1 2")
+        assert prod_res["provider"] != "Judge0-Mock"
+        assert prod_res["status"] == "Execution Unavailable"
+    finally:
+        settings.ENV = orig_env
+        settings.ENVIRONMENT = orig_environment
+
+    # Disallowed numeric language ID rejected at Judge0Service level
+    with pytest.raises(ValueError, match="Unsupported language ID"):
+        svc.resolve_language_id(999)
+
+
+@pytest.mark.asyncio
+async def test_sec01_idempotency_and_concurrent_submit_claims(sec01_user_and_problem):
+    import asyncio
+    from unittest.mock import patch
+    from services_py.coding_service import coding_service
+    from services_py.judge0_service import judge0_service
+
+    uid = sec01_user_and_problem["user_id"]
+    pid = sec01_user_and_problem["problem_id"]
+    db = sec01_user_and_problem["db"]
+
+    call_count = 0
+
+    async def slow_mock_exec(source_code, language, stdin):
+        nonlocal call_count
+        call_count += 1
+        await asyncio.sleep(0.05)
+        expected = "3" if stdin == "1 2" else "9"
+        return {
+            "status": "Accepted",
+            "stdout": f"{expected}\n",
+            "stderr": None,
+            "time": "0.01",
+            "memory": 512,
+        }
+
+    # Sequential double submit with same idempotencyKey
+    key_seq = f"seq_{uid}"
+    with patch.object(judge0_service, "execute", side_effect=slow_mock_exec):
+        r1 = await coding_service.submit_code(uid, {"problemId": pid, "code": "print(1)", "language": "python", "idempotencyKey": key_seq})
+        calls_after_first = call_count
+        r2 = await coding_service.submit_code(uid, {"problemId": pid, "code": "print(1)", "language": "python", "idempotencyKey": key_seq})
+        assert r1["status"] == "Accepted"
+        assert r2["isIdempotentReplay"] is True
+        assert call_count == calls_after_first
+        assert db["submissions"].count_documents({"userId": uid, "idempotencyKey": key_seq}) == 1
+
+    # Concurrent parallel submit_code calls with same idempotencyKey
+    key_par = f"par_{uid}"
+    with patch.object(judge0_service, "execute", side_effect=slow_mock_exec):
+        results = await asyncio.gather(
+            coding_service.submit_code(uid, {"problemId": pid, "code": "print(1)", "language": "python", "idempotencyKey": key_par}),
+            coding_service.submit_code(uid, {"problemId": pid, "code": "print(1)", "language": "python", "idempotencyKey": key_par}),
+            coding_service.submit_code(uid, {"problemId": pid, "code": "print(1)", "language": "python", "idempotencyKey": key_par}),
+        )
+    assert all(r["status"] == "Accepted" for r in results)
+    assert db["submissions"].count_documents({"userId": uid, "idempotencyKey": key_par}) == 1
+
+
+def test_sec03_unauthenticated_401_and_empty_message_and_chat_ownership(sec01_user_and_problem):
+    from bson import ObjectId
+    from core.security import create_access_token
+    from services_py.ai_teacher import AITeacherService
+
+    AITeacherService.clear_pending_chats()
+    db = sec01_user_and_problem["db"]
+    other_uid = str(ObjectId())
+    db["users"].insert_one({
+        "_id": ObjectId(other_uid),
+        "name": "Other User",
+        "email": f"other_{other_uid}@interviewpilot.test",
+        "status": "active",
+        "tokenVersion": 0,
+    })
+    other_token = create_access_token({"id": other_uid, "tokenVersion": 0})
+    other_headers = {"Authorization": f"Bearer {other_token}"}
+
+    try:
+        with TestClient(app) as client:
+            # Unauthenticated 401 across all protected AI/coding endpoints
+            assert client.post("/api/learning/ai-teacher/ask", json={"currentMessage": "hi"}).status_code == 401
+            assert client.post("/api/learning/teacher/chat", json={"currentMessage": "hi"}).status_code == 401
+            assert client.get("/api/learning/teacher/status/some-id").status_code == 401
+            assert client.get("/api/learning/teacher/chat/some-id").status_code == 401
+            assert client.get("/api/learning/ai-teacher/ask/some-id").status_code == 401
+            assert client.post("/api/company/mentor-chat", json={"currentMessage": "hi"}).status_code == 401
+            assert client.post("/api/coding/execute", json={"code": "print(1)", "language": "python"}).status_code == 401
+            assert client.post("/api/coding/hint", json={"problemId": "x"}).status_code == 401
+
+            # Authenticated empty / whitespace / null currentMessage -> 400
+            for bad_msg in ("", "   ", None):
+                for route in ("/api/learning/ai-teacher/ask", "/api/learning/teacher/chat"):
+                    r = client.post(route, json={"currentMessage": bad_msg}, headers=sec01_user_and_problem["headers"])
+                    assert r.status_code == 400
+
+            # Chat ownership scoping: owner gets 200, different user gets 404
+            chat_id = "sec03_owned_chat_1"
+            AITeacherService.record_pending_chat(
+                chat_id,
+                {"chatId": chat_id, "status": "ready", "reply": "private reply"},
+                owner_id=sec01_user_and_problem["user_id"],
+            )
+            owner_res = client.get(f"/api/learning/teacher/status/{chat_id}", headers=sec01_user_and_problem["headers"])
+            assert owner_res.status_code == 200
+            other_res = client.get(f"/api/learning/teacher/status/{chat_id}", headers=other_headers)
+            assert other_res.status_code == 404
+    finally:
+        AITeacherService.clear_pending_chats()
+        db["users"].delete_one({"_id": ObjectId(other_uid)})
+
+
+def test_sec03_rate_limiter_45_rpm_boundary_and_alias_normalization():
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient as LocalTestClient
+    from core.rate_limiter import RateLimiterMiddleware
+
+    mini = FastAPI()
+    mini.add_middleware(RateLimiterMiddleware)
+
+    @mini.post("/api/coding/hint")
+    async def _hint():
+        return {"ok": True}
+
+    @mini.post("/api/company/mentor-chat")
+    async def _mentor():
+        return {"ok": True}
+
+    @mini.post("/api/interviews/generate")
+    async def _int_gen():
+        return {"ok": True}
+
+    @mini.post("/api/assessments/start")
+    async def _asmt_plural():
+        return {"ok": True}
+
+    @mini.post("/api/assessment/start")
+    async def _asmt_singular():
+        return {"ok": True}
+
+    c = LocalTestClient(mini)
+    for route in (
+        "/api/coding/hint",
+        "/api/company/mentor-chat",
+        "/api/interviews/generate",
+        "/api/assessments/start",
+        "/api/assessment/start",
+    ):
+        RateLimiterMiddleware.clear_requests()
+        for i in range(45):
+            assert c.post(route).status_code == 200, f"Expected 200 on request {i+1} to {route}"
+        assert c.post(route).status_code == 429, f"Expected 429 on request 46 to {route}"
+
+    RateLimiterMiddleware.clear_requests()
+
+
+def test_sec03_global_ai_tutor_chatbot_remains_unmounted():
+    repo_root = BACKEND_DIR.parent
+    for rel in ("frontend/src/App.jsx", "frontend/src/layouts/GlobalLayout.jsx"):
+        text = (repo_root / rel).read_text(encoding="utf-8")
+        assert "GlobalAITutor" not in text, f"GlobalAITutor must remain removed from {rel}"

@@ -726,8 +726,27 @@ def test_20_company_get_all_zero_writes(client):
     assert "list" not in company_names
 
 
-def test_21_company_mentor_chat_contract(client):
-    """21. POST /api/company/mentor-chat succeeds and returns mentor reply."""
+def test_21_company_mentor_chat_contract(client, user_tokens):
+    """21. POST /api/company/mentor-chat succeeds authenticated and returns mentor reply."""
+    payload = {
+        "companyName": "Google",
+        "userLevel": "Intermediate",
+        "history": [],
+        "currentMessage": "What coding topics should I focus on for Google?"
+    }
+    resp = client.post(
+        "/api/company/mentor-chat",
+        json=payload,
+        headers={"Authorization": f"Bearer {user_tokens['token_a']}"},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["success"] is True
+    assert "reply" in data["data"]
+
+
+def test_22_company_mentor_chat_requires_auth(client):
+    """22. Unauthenticated POST /api/company/mentor-chat must return HTTP 401 (SEC-03 / D-05)."""
     payload = {
         "companyName": "Google",
         "userLevel": "Intermediate",
@@ -735,7 +754,4 @@ def test_21_company_mentor_chat_contract(client):
         "currentMessage": "What coding topics should I focus on for Google?"
     }
     resp = client.post("/api/company/mentor-chat", json=payload)
-    assert resp.status_code == 200
-    data = resp.json()
-    assert data["success"] is True
-    assert "reply" in data["data"]
+    assert resp.status_code == 401
