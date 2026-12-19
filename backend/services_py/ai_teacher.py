@@ -285,22 +285,26 @@ STOPWORDS = {
 
 class AITeacherService:
     pending_chats: Dict[str, Dict[str, Any]] = {}
+    pending_chat_owners: Dict[str, Optional[str]] = {}
     MAX_PENDING_CHATS = 300
 
     @classmethod
-    def record_pending_chat(cls, chat_id: str, res: Dict[str, Any]):
-        """Records chat response and prunes oldest entries to prevent unbounded memory growth."""
+    def record_pending_chat(cls, chat_id: str, res: Dict[str, Any], owner_id: Optional[str] = None):
+        """Records chat response and owner, pruning oldest entries to prevent unbounded memory growth."""
         cls.pending_chats[chat_id] = res
+        cls.pending_chat_owners[chat_id] = owner_id
         if len(cls.pending_chats) > cls.MAX_PENDING_CHATS:
             # Keep newest 150 items
             keys_to_remove = list(cls.pending_chats.keys())[:150]
             for k in keys_to_remove:
                 cls.pending_chats.pop(k, None)
+                cls.pending_chat_owners.pop(k, None)
 
     @classmethod
     def clear_pending_chats(cls):
-        """Clears in-memory pending chats on application shutdown or test reset."""
+        """Clears in-memory pending chats and owner records on application shutdown or test reset."""
         cls.pending_chats.clear()
+        cls.pending_chat_owners.clear()
 
     @classmethod
     def analyze_query(cls, user_msg: str, history: Optional[List[Dict[str, str]]] = None) -> Dict[str, Any]:
@@ -734,7 +738,7 @@ CRITICAL GUARDRAILS:
                 "provider": "cache"
             }
             res = {"chatId": chat_id, "status": "ready", "reply": reply, "timing": timing, "assistantType": assistant_type}
-            cls.record_pending_chat(chat_id, res)
+            cls.record_pending_chat(chat_id, res, owner_id=context_meta.get("userId"))
             return res
 
         if clean_msg in conversational_checks:
@@ -753,7 +757,7 @@ CRITICAL GUARDRAILS:
                 "provider": "cache"
             }
             res = {"chatId": chat_id, "status": "ready", "reply": reply, "timing": timing, "assistantType": assistant_type}
-            cls.record_pending_chat(chat_id, res)
+            cls.record_pending_chat(chat_id, res, owner_id=context_meta.get("userId"))
             return res
 
         # 2. Context Determination & Query Analysis
@@ -926,11 +930,16 @@ CRITICAL GUARDRAILS:
         if visual_data:
             res["visualization"] = visual_data
 
-        cls.record_pending_chat(chat_id, res)
+        cls.record_pending_chat(chat_id, res, owner_id=context_meta.get("userId"))
         return res
 
     @classmethod
-    def get_chat_status(cls, chat_id: str) -> Optional[Dict[str, Any]]:
+    def get_chat_status(cls, chat_id: str, user_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        if chat_id not in cls.pending_chats:
+            return None
+        owner_id = cls.pending_chat_owners.get(chat_id)
+        if user_id is not None and owner_id != user_id:
+            return None
         return cls.pending_chats.get(chat_id)
 
     @classmethod

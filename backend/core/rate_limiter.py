@@ -74,6 +74,16 @@ class RateLimiterMiddleware(BaseHTTPMiddleware):
             return request.headers.get("x-test-client") == "interviewpilot-test-runner"
         return False
 
+    @staticmethod
+    def _normalize_path(path: str) -> str:
+        """Normalize singular/plural route mount aliases so they share one rate bucket."""
+        clean = (path or "").rstrip("/") or "/"
+        if clean == "/api/interviews" or clean.startswith("/api/interviews/"):
+            return "/api/interview" + clean[len("/api/interviews"):]
+        if clean == "/api/assessments" or clean.startswith("/api/assessments/"):
+            return "/api/assessment" + clean[len("/api/assessments"):]
+        return clean
+
     async def dispatch(self, request: Request, call_next):
         # Exclude static files, health checks, options preflights, and authorized test runners
         path = request.url.path
@@ -101,13 +111,31 @@ class RateLimiterMiddleware(BaseHTTPMiddleware):
             self.last_cleanup = now
 
         client_key = self.get_client_identifier(request)
+        normalized_path = self._normalize_path(path)
 
-        # Define window limits (per 60 seconds)
-        if path in ("/api/auth/login", "/api/auth/register"):
+        # Define window limits (per 60 seconds) across normalized singular/plural aliases
+        if normalized_path in (
+            "/api/auth/login",
+            "/api/auth/register",
+            "/api/auth/forgot-password",
+        ):
             max_requests = 30
-        elif path in ("/api/interview/generate", "/api/coding/execute", "/api/coding/submit", "/api/coding/submissions", "/api/resume/upload", "/api/resume/analyze"):
+        elif (
+            normalized_path in (
+                "/api/interview/generate",
+                "/api/coding/execute",
+                "/api/coding/hint",
+                "/api/coding/submit",
+                "/api/coding/submissions",
+                "/api/company/mentor-chat",
+                "/api/resume/upload",
+                "/api/resume/analyze",
+                "/api/resume/ats/analyze",
+            )
+            or normalized_path.startswith("/api/assessment/")
+        ):
             max_requests = 45
-        elif path.startswith("/api/learning/teacher") or path.startswith("/api/learning/ai-teacher"):
+        elif normalized_path.startswith("/api/learning/teacher") or normalized_path.startswith("/api/learning/ai-teacher"):
             max_requests = 60
         else:
             max_requests = 200

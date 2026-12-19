@@ -105,7 +105,7 @@ async def generate_roadmap(payload: Dict[str, Any], current_user: Dict[str, Any]
     }
 
 @router.post("/mentor-chat")
-async def mentor_chat(payload: Dict[str, Any], current_user: Optional[Dict[str, Any]] = Depends(get_optional_user)):
+async def mentor_chat(payload: Dict[str, Any], current_user: Dict[str, Any] = Depends(get_current_user)):
     reply = await company_service.mentor_chat(
         company_name=payload.get("companyName", "Tech Company"),
         user_level=payload.get("userLevel", "Junior"),

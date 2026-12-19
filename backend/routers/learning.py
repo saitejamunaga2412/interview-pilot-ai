@@ -121,7 +121,7 @@ async def get_topic_details(topic_id: str, forceRegenerate: Optional[str] = None
 
 @router.post("/ai-teacher/ask")
 @router.post("/teacher/chat")
-async def chat_with_teacher(payload: Dict[str, Any], optional_user: Optional[Dict[str, Any]] = Depends(get_optional_user)):
+async def chat_with_teacher(payload: Dict[str, Any], current_user: Dict[str, Any] = Depends(get_current_user)):
     if not isinstance(payload, dict):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -228,13 +228,12 @@ async def chat_with_teacher(payload: Dict[str, Any], optional_user: Optional[Dic
 
     # 7. Authorized user context ONLY (never trust client-supplied userId or metrics)
     clean_meta: Dict[str, Any] = {
-        "assistantType": assistant_type
+        "assistantType": assistant_type,
+        "userId": current_user["id"],
     }
     user_name = "Student"
-    if optional_user:
-        clean_meta["userId"] = optional_user["id"]
-        if optional_user.get("name"):
-            user_name = optional_user["name"].split()[0]
+    if current_user.get("name"):
+        user_name = current_user["name"].split()[0]
     clean_meta["userName"] = user_name
 
     # Safe navigational hints from frontend
@@ -281,14 +280,14 @@ async def chat_with_teacher(payload: Dict[str, Any], optional_user: Optional[Dic
 
 @router.get("/ai-teacher/ask/{chat_id}")
 @router.get("/teacher/chat/{chat_id}")
-async def get_chat_status(chat_id: str):
-    status_data = AITeacherService.get_chat_status(chat_id)
+@router.get("/teacher/status/{chat_id}")
+async def get_chat_status(chat_id: str, current_user: Dict[str, Any] = Depends(get_current_user)):
+    status_data = AITeacherService.get_chat_status(chat_id, user_id=current_user["id"])
     if not status_data:
-        return {
-            "success": False,
-            "message": "Chat not found",
-            "data": {"status": "error"}
-        }
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"success": False, "message": "Chat not found"}
+        )
     return {
         "success": True,
         "message": "Chat status retrieved",
