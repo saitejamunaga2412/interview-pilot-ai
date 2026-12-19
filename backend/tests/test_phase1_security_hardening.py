@@ -1065,3 +1065,189 @@ def test_sec04_regex_escaping_and_100_char_bounds(sec01_user_and_problem):
             headers=sec01_user_and_problem["headers"],
         )
         assert r_proj_bad.status_code == 400
+
+
+# =============================================================================
+# SEC-05 Integration: Gemini Header Auth & Service/Handler Secret Redaction
+# =============================================================================
+
+
+@pytest.mark.asyncio
+async def test_sec05_gemini_provider_and_llm_judge_use_header_auth_not_url_key(monkeypatch):
+    from unittest.mock import MagicMock, patch
+    from services_py.ai_provider import GeminiProvider
+    from services_py.llm_judge_service import LLMJudgeService, quota_manager
+
+    fake_key = "AIzaSyFakeHeaderOnlyKeyValue1234567890"
+    monkeypatch.setattr(GeminiProvider, "get_api_key", lambda self: fake_key)
+
+    recorded_calls = []
+
+    fake_resp = MagicMock()
+    fake_resp.status_code = 200
+    fake_resp.json.return_value = {
+        "candidates": [{"content": {"parts": [{"text": "hello world"}]}}],
+        "modelVersion": "gemini-test-model",
+    }
+
+    class _CaptureClient:
+        def __init__(self, *a, **kw):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def post(self, url, json=None, headers=None):
+            recorded_calls.append({"url": url, "headers": dict(headers or {})})
+            return fake_resp
+
+    # 1. GeminiProvider.generate
+    gp = GeminiProvider()
+    with patch("services_py.ai_provider.httpx.AsyncClient", _CaptureClient):
+        out = await gp.generate("Say hi")
+        assert out["text"] == "hello world"
+    assert len(recorded_calls) >= 1
+    assert "?key=" not in recorded_calls[0]["url"]
+    assert fake_key not in recorded_calls[0]["url"]
+    assert recorded_calls[0]["headers"]["x-goog-api-key"] == fake_key
+
+    # 2. LLMJudgeService.evaluate_round (with schema-valid mock JSON response)
+    recorded_calls.clear()
+    fake_judge_json = (
+        '{"evaluation_status": "success", "round_type": "technical", '
+        '"overall_score": 78, "performance_level": "Level 3 (Competent)", '
+        '"dimension_scores": ['
+        '{"name": "technical_accuracy", "score": 32, "max_score": 40, "evidence": ["O(1) average lookup"], "explanation": "Solid"},'
+        '{"name": "completeness", "score": 26, "max_score": 35, "evidence": ["collision chaining"], "explanation": "Clear"},'
+        '{"name": "clarity", "score": 20, "max_score": 25, "evidence": ["load factor 0.75"], "explanation": "Concise"}'
+        '], "technical_correctness": "sound", "positive_evidence": ["Clear"], '
+        '"missing_evidence": ["Depth"], "factual_concerns": [], '
+        '"reasoning_summary": "Accurate overview of hash map lookup and resizing.", '
+        '"evaluation_confidence": 0.9, "needs_human_review": false}'
+    )
+    fake_resp.json.return_value = {
+        "candidates": [{"content": {"parts": [{"text": fake_judge_json}]}}],
+        "usageMetadata": {"promptTokenCount": 100, "candidatesTokenCount": 50},
+        "modelVersion": "gemini-judge-test",
+    }
+
+    async def _noop_acquire():
+        return None
+
+    monkeypatch.delenv("MOCK_LLM_JUDGE", raising=False)
+    judge = LLMJudgeService()
+    with patch("services_py.llm_judge_service.httpx.AsyncClient", _CaptureClient), \
+         patch.object(quota_manager, "acquire", _noop_acquire):
+        ev = await judge.evaluate_round(
+            round_type="technical_oral",
+            answer="Hash maps give O(1) average lookup via hashing keys to buckets with collision chaining, handling resizing cleanly when load factor exceeds 0.75.",
+            follow_up="Time complexity is O(1) average and O(n) worst case with linear probing or chaining.",
+            context={"role": "SWE"},
+        )
+    assert len(recorded_calls) == 1
+    assert "?key=" not in recorded_calls[0]["url"]
+    assert fake_key not in recorded_calls[0]["url"]
+    assert recorded_calls[0]["headers"]["x-goog-api-key"] == fake_key
+    assert ev.evaluation_status in ("success", "fallback")
+
+
+@pytest.mark.asyncio
+async def test_sec05_llm_judge_short_key_fails_closed_without_http(monkeypatch):
+    from unittest.mock import patch
+    from services_py.ai_provider import GeminiProvider
+    from services_py.llm_judge_service import LLMJudgeService
+
+    monkeypatch.delenv("MOCK_LLM_JUDGE", raising=False)
+    for bad_key in ("", None, "short"):
+        monkeypatch.setattr(GeminiProvider, "get_api_key", lambda self, k=bad_key: k)
+        called = False
+
+        class _NeverClient:
+            def __init__(self, *a, **kw):
+                nonlocal called
+                called = True
+
+        judge = LLMJudgeService()
+        with patch("services_py.llm_judge_service.httpx.AsyncClient", _NeverClient):
+            ev = await judge.evaluate_round(
+                round_type="technical_oral",
+                answer="Binary search repeatedly halves a sorted array achieving logarithmic runtime complexity and requiring a monotonic search space.",
+                follow_up="Space complexity is O(1) iteratively or O(log n) recursively.",
+                context={"role": "SWE"},
+            )
+        assert called is False
+        assert ev.evaluation_status == "fallback"
+
+
+@pytest.mark.asyncio
+async def test_sec05_judge0_and_global_exception_handler_scrub_secrets(monkeypatch):
+    import asyncio
+    from unittest.mock import MagicMock, patch
+    from fastapi import FastAPI
+    from fastapi.responses import JSONResponse
+    from services_py.judge0_service import Judge0Service
+    from core.secret_redaction import redact_secrets
+
+    secret_token = "AIzaSyLeakedJudge0ErrorSecret123456789"
+    svc = Judge0Service()
+    svc.base_url = "https://judge0.example.test"
+    svc.api_key = "rapid_secret_val_999"
+
+    bad_resp = MagicMock()
+    bad_resp.status_code = 500
+    bad_resp.text = f"Failure with x-rapidapi-key: rapid_secret_val_999 and {secret_token}"
+
+    class _FailClient:
+        def __init__(self, *a, **kw):
+            pass
+
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *a):
+            return False
+
+        async def post(self, url, json=None, headers=None):
+            return bad_resp
+
+    monkeypatch.delenv("MOCK_JUDGE0", raising=False)
+    with patch("services_py.judge0_service.httpx.AsyncClient", _FailClient):
+        with pytest.raises(RuntimeError) as exc_info:
+            await svc.execute("print(1)", "python", "")
+    assert "rapid_secret_val_999" not in str(exc_info.value)
+    assert secret_token not in str(exc_info.value)
+
+    # Concurrent scrubbing check through main.global_exception_handler (non-prod)
+    from main import global_exception_handler
+
+    orig_env = settings.ENV
+    orig_environment = settings.ENVIRONMENT
+    try:
+        settings.ENV = "development"
+        settings.ENVIRONMENT = ""
+        req = _make_mock_request("127.0.0.1", {}, scheme="http", hostname="localhost")
+        req.method = "GET"
+        req.url.path = "/api/test-boom"
+        responses = await asyncio.gather(
+            *[
+                global_exception_handler(
+                    req,
+                    RuntimeError(f"boom {i} Bearer jwt_secret_{i} GOCSPX-secretVal{i} {secret_token}"),
+                )
+                for i in range(5)
+            ]
+        )
+        for i, resp in enumerate(responses):
+            assert isinstance(resp, JSONResponse)
+            body = resp.body.decode("utf-8")
+            assert f"jwt_secret_{i}" not in body
+            assert f"GOCSPX-secretVal{i}" not in body
+            assert secret_token not in body
+    finally:
+        settings.ENV = orig_env
+        settings.ENVIRONMENT = orig_environment
+
+    assert redact_secrets(None) == ""

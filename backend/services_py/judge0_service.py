@@ -4,6 +4,7 @@ import logging
 import httpx
 from typing import Dict, Any, Optional
 from core.config import settings
+from core.secret_redaction import redact_secrets
 
 logger = logging.getLogger("uvicorn.error")
 
@@ -93,7 +94,7 @@ class Judge0Service:
                     if status_id not in (1, 2):
                         return data
             except Exception as e:
-                logger.warning(f"[Judge0] Polling warning: {e}")
+                logger.warning(f"[Judge0] Polling warning: {redact_secrets(e)}")
 
         return {
             "status": {"id": 5, "description": "Time Limit Exceeded"},
@@ -184,7 +185,7 @@ class Judge0Service:
             try:
                 resp = await client.post(url, json=payload, headers=self.get_headers())
                 if resp.status_code not in (200, 201):
-                    raise RuntimeError(f"Judge0 error ({resp.status_code}): {resp.text}")
+                    raise RuntimeError(f"Judge0 error ({resp.status_code}): {redact_secrets(resp.text)}")
 
                 res_data = resp.json()
                 status_id = res_data.get("status", {}).get("id", 0)

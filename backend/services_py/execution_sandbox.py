@@ -18,6 +18,7 @@ import subprocess
 import threading
 from typing import Dict, Any, List, Optional
 from core.config import settings
+from core.secret_redaction import redact_secrets
 
 # ── Trusted Dynamic Programming Reference ──────────────────────────────────────
 def reference_max_product(nums: List[int]) -> int:
@@ -286,7 +287,7 @@ class ExecutionSandbox:
                     "totalTests": len(test_cases),
                     "score": 0,
                     "isUnavailable": True,
-                    "stderr": f"Secure execution service (Judge0) is unavailable in production: {j_err}. Local execution fallback is disabled in production.",
+                    "stderr": f"Secure execution service (Judge0) is unavailable in production: {redact_secrets(j_err)}. Local execution fallback is disabled in production.",
                     "testResults": []
                 }
 
@@ -396,7 +397,7 @@ class ExecutionSandbox:
                         "passedCount": 0,
                         "totalTests": len(test_cases),
                         "score": 0,
-                        "stderr": f"Failed to parse sandbox output: {pe}",
+                        "stderr": f"Failed to parse sandbox output: {redact_secrets(pe)}",
                         "testResults": []
                     }
 
@@ -426,7 +427,7 @@ class ExecutionSandbox:
                     "passedCount": 0,
                     "totalTests": len(test_cases),
                     "score": 0,
-                    "stderr": f"Execution error: {e}",
+                    "stderr": f"Execution error: {redact_secrets(e)}",
                     "testResults": []
                 }
             finally:

@@ -13,8 +13,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 from fastapi.responses import JSONResponse, RedirectResponse
 
-from core.config import settings
-from core.secret_redaction import redact_secrets, validate_startup_config
+from core.config import settings, validate_startup_config
+from core.secret_redaction import redact_secrets
 from core.database import get_database
 from services_py.scheduler import start_scheduler, stop_scheduler
 

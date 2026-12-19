@@ -5,6 +5,7 @@ import base64
 import hashlib
 import secrets
 import logging
+from core.secret_redaction import redact_secrets
 from datetime import datetime, timedelta, timezone
 from typing import Dict, Any, Optional, Tuple
 from urllib.parse import urlencode
@@ -507,7 +508,7 @@ class OAuthService:
                     await db["users"].delete_one({"_id": created_user_id})
                     logger.info(f"[OAuth Compensation] Safely deleted orphaned user {created_user_id} after sub race.")
                 except Exception as comp_ex:
-                    logger.error(f"[OAuth Compensation Error] Failed deleting orphaned user {created_user_id}: {comp_ex}")
+                    logger.error(f"[OAuth Compensation Error] Failed deleting orphaned user {created_user_id}: {redact_secrets(comp_ex)}")
 
             # RECOVER: Load the winning identity
             winning_identity = await db["oauth_identities"].find_one({
@@ -636,7 +637,7 @@ class OAuthService:
         try:
             token = create_access_token({"id": user_id, "tokenVersion": user.get("tokenVersion", 0)})
         except Exception as ex:
-            logger.error(f"[OAuth Security] Failed generating JWT for user {user_id} after ticket consumption: {ex}")
+            logger.error(f"[OAuth Security] Failed generating JWT for user {user_id} after ticket consumption: {redact_secrets(ex)}")
             raise HTTPException(
                 status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                 detail={"success": False, "message": "Failed to generate authentication token. Please sign in again."}
