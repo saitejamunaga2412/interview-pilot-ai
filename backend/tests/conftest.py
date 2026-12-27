@@ -1,5 +1,8 @@
 import sys
 import os
+import atexit
+import shutil
+import tempfile
 import logging
 import uuid
 from pathlib import Path
@@ -25,7 +28,7 @@ from core.rate_limiter import RateLimiterMiddleware
 logger = logging.getLogger("uvicorn.error")
 
 TEST_DB_NAME = "interview_ai_test"
-ALLOWED_TEST_HOSTS = {"127.0.0.1"}
+ALLOWED_TEST_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 # Permanently lock test execution in database module for test session
 db_module.mark_test_execution_locked()
@@ -373,13 +376,40 @@ SYNTHETIC_TEST_USERS = [
     }
 ]
 
-# Enforce test database isolation and environment at import / session level
+# Enforce test database isolation, upload temp-dir isolation, and external-API blocking
 settings.DB_NAME = TEST_DB_NAME
 settings.ENV = "test"
 settings.ENVIRONMENT = ""
 os.environ["TESTING"] = "true"
 os.environ["ENV"] = "test"
 os.environ["ENVIRONMENT"] = "test"
+
+# Isolate UPLOAD_DIR to a session temporary folder for both in-process tests and subprocess servers
+_TEST_UPLOAD_TEMP_DIR = tempfile.mkdtemp(prefix="ipilot_test_uploads_")
+Path(_TEST_UPLOAD_TEMP_DIR, "photos").mkdir(parents=True, exist_ok=True)
+Path(_TEST_UPLOAD_TEMP_DIR, "resumes").mkdir(parents=True, exist_ok=True)
+os.environ["UPLOAD_DIR"] = _TEST_UPLOAD_TEMP_DIR
+settings.UPLOAD_DIR = _TEST_UPLOAD_TEMP_DIR
+atexit.register(lambda: shutil.rmtree(_TEST_UPLOAD_TEMP_DIR, ignore_errors=True))
+
+# Disable real Gemini, Judge0, and SMTP credentials/endpoints in env & settings (inherited by subprocesses)
+for _env_k, _env_v in (
+    ("GEMINI_API_KEY", ""),
+    ("JUDGE0_URL", "http://127.0.0.1:1/blocked"),
+    ("JUDGE0_API_KEY", ""),
+    ("SMTP_HOST", "127.0.0.1"),
+    ("SMTP_PORT", "1"),
+    ("SMTP_USER", ""),
+    ("SMTP_PASS", ""),
+):
+    os.environ[_env_k] = _env_v
+settings.GEMINI_API_KEY = ""
+settings.JUDGE0_URL = "http://127.0.0.1:1/blocked"
+settings.JUDGE0_API_KEY = ""
+settings.SMTP_HOST = "127.0.0.1"
+settings.SMTP_PORT = 1
+settings.SMTP_USER = ""
+settings.SMTP_PASS = ""
 _split_uri = urlsplit(settings.MONGO_URI)
 _current_db_path = (_split_uri.path or "").lstrip("/")
 if _current_db_path in ("interview_ai", "interview_ai_uat"):
@@ -387,20 +417,95 @@ if _current_db_path in ("interview_ai", "interview_ai_uat"):
         (_split_uri.scheme, _split_uri.netloc, f"/{TEST_DB_NAME}", _split_uri.query, _split_uri.fragment)
     )
 
-# Strict parsed URI and environment validation
-parsed_uri = urlparse(settings.MONGO_URI)
-uri_host = (parsed_uri.hostname or "").lower()
-uri_scheme = (parsed_uri.scheme or "").lower()
-uri_port = parsed_uri.port or 27017
-uri_path_db = (parsed_uri.path or "").lstrip("/")
+# Strict parsed URI and environment validation (runs before main.app import or server start)
+def _enforce_test_database_guard() -> None:
+    parsed_uri = urlparse(settings.MONGO_URI)
+    uri_host = (parsed_uri.hostname or "").lower()
+    uri_scheme = (parsed_uri.scheme or "").lower()
+    uri_port = parsed_uri.port or 27017
+    uri_path_db = (parsed_uri.path or "").lstrip("/")
 
-assert settings.ENV.lower() == "test", f"CRITICAL: ENV is '{settings.ENV}', tests must run in 'test' environment!"
-assert os.environ.get("TESTING", "").lower() in ("true", "1"), f"CRITICAL: TESTING environment variable must be 'true'!"
-assert uri_scheme == "mongodb", f"CRITICAL: Forbidden URI scheme '{uri_scheme}'! Tests only permit direct 'mongodb' connections."
-assert uri_host in ALLOWED_TEST_HOSTS, f"CRITICAL: MONGO_URI host '{uri_host}' is not in approved test loopback hosts: {ALLOWED_TEST_HOSTS}"
-assert uri_port == 27017, f"CRITICAL: Forbidden MongoDB port '{uri_port}'. Tests must strictly target standard port 27017."
-assert uri_path_db == TEST_DB_NAME, f"CRITICAL: MONGO_URI database path '{uri_path_db}' does not match expected '{TEST_DB_NAME}'!"
-assert settings.DB_NAME == TEST_DB_NAME, f"CRITICAL: settings.DB_NAME is '{settings.DB_NAME}', expected '{TEST_DB_NAME}'!"
+    if settings.ENV.lower() != "test":
+        pytest.exit(f"CRITICAL: ENV is '{settings.ENV}', tests must run in 'test' environment!", returncode=1)
+    if os.environ.get("TESTING", "").lower() not in ("true", "1"):
+        pytest.exit("CRITICAL: TESTING environment variable must be 'true'!", returncode=1)
+    if uri_scheme != "mongodb":
+        pytest.exit(f"CRITICAL: Forbidden URI scheme '{uri_scheme}'. Only local 'mongodb' is allowed.", returncode=1)
+    if uri_host not in ALLOWED_TEST_HOSTS:
+        pytest.exit(f"CRITICAL: MONGO_URI host '{uri_host}' is not a permitted local test host.", returncode=1)
+    if uri_port != 27017:
+        pytest.exit(f"CRITICAL: Forbidden MongoDB port '{uri_port}'. Tests must target port 27017.", returncode=1)
+    if uri_path_db != TEST_DB_NAME or settings.DB_NAME != TEST_DB_NAME:
+        pytest.exit(
+            f"CRITICAL: Test database mismatch (uri_db='{uri_path_db}', DB_NAME='{settings.DB_NAME}', expected='{TEST_DB_NAME}').",
+            returncode=1,
+        )
+    try:
+        db_module.validate_database_safety(TEST_DB_NAME, settings.MONGO_URI)
+    except RuntimeError:
+        pytest.exit("CRITICAL DATABASE SAFETY VIOLATION: Automated tests must target local interview_ai_test only.", returncode=1)
+
+
+_enforce_test_database_guard()
+
+
+def pytest_configure(config):
+    """Enforce local interview_ai_test guard before any test collection or app import."""
+    _enforce_test_database_guard()
+
+
+# Block real outbound Gemini, Judge0, and SMTP calls unless explicitly mocked by a test
+import httpx
+import smtplib
+
+_LOCAL_HTTP_HOSTS = {"127.0.0.1", "localhost", "::1", "testserver", ""}
+_ORIG_ASYNC_HTTPX_POST = httpx.AsyncClient.post
+_ORIG_ASYNC_HTTPX_GET = httpx.AsyncClient.get
+_ORIG_SYNC_HTTPX_POST = httpx.Client.post
+_ORIG_SYNC_HTTPX_GET = httpx.Client.get
+
+
+def _check_external_http_allowed(url) -> None:
+    host = (urlparse(str(url)).hostname or "").lower()
+    if host not in _LOCAL_HTTP_HOSTS:
+        raise RuntimeError(
+            f"Blocked real outbound HTTP call to external host '{host}' during automated tests; mock Gemini/Judge0."
+        )
+
+
+async def _guarded_async_post(self, url, *args, **kwargs):
+    _check_external_http_allowed(url)
+    return await _ORIG_ASYNC_HTTPX_POST(self, url, *args, **kwargs)
+
+
+async def _guarded_async_get(self, url, *args, **kwargs):
+    _check_external_http_allowed(url)
+    return await _ORIG_ASYNC_HTTPX_GET(self, url, *args, **kwargs)
+
+
+def _guarded_sync_post(self, url, *args, **kwargs):
+    _check_external_http_allowed(url)
+    return _ORIG_SYNC_HTTPX_POST(self, url, *args, **kwargs)
+
+
+def _guarded_sync_get(self, url, *args, **kwargs):
+    _check_external_http_allowed(url)
+    return _ORIG_SYNC_HTTPX_GET(self, url, *args, **kwargs)
+
+
+httpx.AsyncClient.post = _guarded_async_post
+httpx.AsyncClient.get = _guarded_async_get
+httpx.Client.post = _guarded_sync_post
+httpx.Client.get = _guarded_sync_get
+
+
+class _BlockedSMTP:
+    def __init__(self, *args, **kwargs):
+        raise RuntimeError("Blocked real SMTP connection during automated tests; mock SMTP.")
+
+
+smtplib.SMTP = _BlockedSMTP
+smtplib.SMTP_SSL = _BlockedSMTP
 
 # Reset any pre-cached Motor client in db_module
 if hasattr(db_module, "client") and db_module.client is not None:
