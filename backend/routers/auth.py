@@ -16,102 +16,8 @@ logger = logging.getLogger("uvicorn.error")
 router = APIRouter(prefix="/api/auth", tags=["Authentication"])
 
 def get_frontend_base_url(request: Optional[Request] = None) -> str:
-    """
-    Safely resolve the candidate frontend base URL.
-
-    Security rules:
-    - In production (ENV="production" or "prod", or ENVIRONMENT="production"):
-      * settings.FRONTEND_URL is REQUIRED, must start with https://, and must NOT be localhost.
-      * If missing or invalid, raises RuntimeError (fails safely, never generates localhost).
-      * Candidate URLs from Origin/Referer are ONLY accepted if they strictly match one of the configured HTTPS frontend URLs.
-      * Arbitrary Origin/Referer values are NEVER trusted to construct reset links.
-    - In non-production (development/test):
-      * Localhost on non-backend ports (e.g. 5173) is permitted.
-      * Defaults to http://localhost:5173.
-    - Backend ports (:5000) and backend Render domains are ALWAYS rejected in all environments.
-    """
-    is_prod = settings.canonical_env == "production"
-    configured_urls = [u.strip().rstrip("/") for u in (settings.FRONTEND_URL or "").split(",") if u.strip()]
-
-    backend_port = getattr(settings, "PORT", 5000)
-    backend_indicators = {
-        f":{backend_port}",
-        "interviewpilot-backend",
-        "interview-pilot-backend",
-    }
-
-    if is_prod:
-        # Validate that we have at least one valid HTTPS non-localhost configured URL
-        valid_prod_urls = []
-        for url in configured_urls:
-            p = urlparse(url)
-            if p.scheme == "https" and p.netloc and p.hostname not in ("localhost", "127.0.0.1", "0.0.0.0"):
-                if not any(ind in p.netloc for ind in backend_indicators) and p.port != backend_port:
-                    valid_prod_urls.append(url)
-
-        if not valid_prod_urls:
-            logger.error("[Security] Production FRONTEND_URL is missing or lacks a valid HTTPS domain!")
-            raise RuntimeError(
-                "[Security Configuration Error] Production environment requires a valid HTTPS FRONTEND_URL. "
-                "Localhost or unconfigured frontend URLs are strictly forbidden in production."
-            )
-
-        # Check if request has an Origin or Referer that matches one of our explicitly configured HTTPS frontend URLs
-        if request:
-            origin = request.headers.get("origin")
-            if origin and origin.startswith("https://"):
-                orig_netloc = urlparse(origin).netloc
-                for v_url in valid_prod_urls:
-                    if orig_netloc == urlparse(v_url).netloc:
-                        return origin.rstrip("/")
-
-            referer = request.headers.get("referer")
-            if referer and referer.startswith("https://"):
-                try:
-                    ref_p = urlparse(referer)
-                    ref_base = f"{ref_p.scheme}://{ref_p.netloc}"
-                    for v_url in valid_prod_urls:
-                        if ref_p.netloc == urlparse(v_url).netloc:
-                            return ref_base
-                except Exception:
-                    pass
-
-        # Default in production is the first configured HTTPS frontend URL
-        return valid_prod_urls[0]
-
-    # Non-production (development / test)
-    default_dev_urls = configured_urls or ["http://localhost:5173"]
-    default_frontend = default_dev_urls[0] if default_dev_urls else "http://localhost:5173"
-
-    # If default was set to backend port or backend hostname, reset to localhost:5173
-    p_def = urlparse(default_frontend)
-    if p_def.port == backend_port or any(ind in p_def.netloc for ind in backend_indicators):
-        default_frontend = "http://localhost:5173"
-
-    if request:
-        origin = request.headers.get("origin")
-        if origin:
-            try:
-                op = urlparse(origin)
-                if op.scheme and op.netloc:
-                    if op.port != backend_port and not any(ind in op.netloc for ind in backend_indicators):
-                        if op.hostname in ("localhost", "127.0.0.1") or any(op.netloc == urlparse(u).netloc for u in configured_urls):
-                            return origin.rstrip("/")
-            except Exception:
-                pass
-
-        referer = request.headers.get("referer")
-        if referer:
-            try:
-                rp = urlparse(referer)
-                if rp.scheme and rp.netloc:
-                    if rp.port != backend_port and not any(ind in rp.netloc for ind in backend_indicators):
-                        if rp.hostname in ("localhost", "127.0.0.1") or any(rp.netloc == urlparse(u).netloc for u in configured_urls):
-                            return f"{rp.scheme}://{rp.netloc}"
-            except Exception:
-                pass
-
-    return default_frontend
+    """Backward-compatible wrapper delegating to consolidated Settings.get_frontend_url."""
+    return settings.get_frontend_url(request)
 
 @router.get("/reset-password", include_in_schema=False)
 async def auth_reset_password_redirect(request: Request):
@@ -241,7 +147,7 @@ async def register(req: RegisterRequest, request: Request):
             )
 
             if lock_acquired:
-                res = email_service.send_email(
+                res = await email_service.send_email_async(
                     to_email=email_clean,
                     subject=subject,
                     html_content=welcome_html,
@@ -430,7 +336,7 @@ async def forgot_password(req: ForgotPasswordRequest, request: Request):
             subject=subject
         )
         if lock_acquired:
-            dispatch_res = email_service.send_email(
+            dispatch_res = await email_service.send_email_async(
                 to_email=email_clean,
                 subject=subject,
                 html_content=reset_html,
@@ -561,7 +467,7 @@ async def reset_password(req: ResetPasswordRequest, request: Request = None):
             subject=subject
         )
         if lock_acquired:
-            dispatch_res = email_service.send_email(
+            dispatch_res = await email_service.send_email_async(
                 to_email=user["email"],
                 subject=subject,
                 html_content=changed_html,
@@ -653,7 +559,7 @@ async def change_password(req: ChangePasswordRequest, request: Request, current_
             subject=subject
         )
         if lock_acquired:
-            dispatch_res = email_service.send_email(
+            dispatch_res = await email_service.send_email_async(
                 to_email=user["email"],
                 subject=subject,
                 html_content=changed_html,

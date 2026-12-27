@@ -1,11 +1,29 @@
 import re
+import hashlib
 from datetime import datetime
 from typing import Dict, Any, List, Optional
-from core.database import get_database, to_object_id, serialize_doc
+from core.database import get_database, to_object_id, serialize_doc, is_results_unique_index_valid
 from core.event_bus import event_bus
+from services_py.mistake_service import MistakeLedgerService
 from .ai_provider import ai_provider
 
 ALLOWED_DURATIONS = [15, 30, 45, 60]
+
+class SJTValidationError(ValueError):
+    """Raised when an SJT submission fails validation (missing sessionId, invalid questionIndex, empty/invalid option)."""
+    pass
+
+class SJTAttemptConflictError(Exception):
+    """Raised when a candidate attempts to submit a different answer to an already evaluated SJT question."""
+    pass
+
+class SessionNotFoundError(ValueError):
+    """Raised when an interview session is not found in the database."""
+    pass
+
+class SJTIndexUnavailableError(RuntimeError):
+    """Raised when the results unique index is missing, incompatible, or unverified on the active database."""
+    pass
 
 class InterviewService:
     @classmethod
@@ -17,14 +35,16 @@ class InterviewService:
         is_timed: bool = False,
         duration: int = 30,
         interview_mode: str = "technical",
-        use_resume: bool = False
+        use_resume: bool = False,
+        company: Optional[str] = None
     ) -> Dict[str, Any]:
         db = get_database()
         user_oid = to_object_id(user_id)
-        
+
         norm_role = (role or "Software Engineer").strip()
         norm_level = (level or "Junior").strip()
-        
+        norm_company = (company or "").strip()
+
         if is_timed and duration not in ALLOWED_DURATIONS:
             duration = 30
 
@@ -41,9 +61,79 @@ class InterviewService:
                 f"Ground at least 2 questions directly in candidate's declared projects and tech stack."
             )
 
-        prompt = f"""You are an expert technical interviewer for InterviewPilot AI.
+        company_prompt_context = f"\nTarget Company: {norm_company}. Align questions with interview standards at {norm_company}." if norm_company else ""
+
+        questions = []
+        mode_lower = (interview_mode or "technical").strip().lower()
+
+        # Connect curated question-bank for behavioral, HR, SJT and mixed modes
+        if mode_lower == "sjt":
+            cursor = db["questions"].find({"category": "HR", "type": "SJT"})
+            sjt_docs = await cursor.to_list(10)
+            if sjt_docs:
+                questions = [
+                    {
+                        "id": str(d["_id"]),
+                        "title": d.get("title", ""),
+                        "questionText": d.get("questionText", d.get("title", "")),
+                        "type": "SJT",
+                        "responseFormat": "single_choice",
+                        "questionPurpose": "sjt",
+                        "options": d.get("options", []),
+                        "competency": d.get("competency", "")
+                    }
+                    for d in sjt_docs
+                ]
+        elif mode_lower in ["behavioral", "hr"]:
+            cursor = db["questions"].find({"category": "HR", "type": "Behavioral"}).limit(5)
+            beh_docs = await cursor.to_list(10)
+            if beh_docs:
+                questions = [
+                    {
+                        "id": str(d["_id"]),
+                        "title": d.get("title", ""),
+                        "questionText": d.get("questionText", d.get("title", "")),
+                        "type": "Behavioral",
+                        "responseFormat": "open_ended",
+                        "questionPurpose": d.get("questionPurpose", "behavioral"),
+                        "options": [],
+                        "competency": d.get("competency", "")
+                    }
+                    for d in beh_docs
+                ]
+        elif mode_lower == "mixed":
+            cursor_beh = db["questions"].find({"category": "HR", "type": "Behavioral"}).limit(2)
+            cursor_sjt = db["questions"].find({"category": "HR", "type": "SJT"}).limit(1)
+            b_docs = await cursor_beh.to_list(10)
+            s_docs = await cursor_sjt.to_list(10)
+            for d in b_docs:
+                questions.append({
+                    "id": str(d["_id"]),
+                    "title": d.get("title", ""),
+                    "questionText": d.get("questionText", d.get("title", "")),
+                    "type": "Behavioral",
+                    "responseFormat": "open_ended",
+                    "questionPurpose": d.get("questionPurpose", "behavioral"),
+                    "options": [],
+                    "competency": d.get("competency", "")
+                })
+            for d in s_docs:
+                questions.append({
+                    "id": str(d["_id"]),
+                    "title": d.get("title", ""),
+                    "questionText": d.get("questionText", d.get("title", "")),
+                    "type": "SJT",
+                    "responseFormat": "single_choice",
+                    "questionPurpose": "sjt",
+                    "options": d.get("options", []),
+                    "competency": d.get("competency", "")
+                })
+
+        # Technical mode or fallback to AI generation
+        if not questions:
+            prompt = f"""You are an expert technical interviewer for InterviewPilot AI.
 Role: {norm_role}
-Level: {norm_level}
+Level: {norm_level}{company_prompt_context}
 {resume_prompt_context}
 
 Generate EXACTLY 5 high-quality interview questions assessing practical engineering competence, system understanding, and problem solving.
@@ -57,25 +147,27 @@ Output ONLY a JSON object:
     "Question 5..."
   ]
 }}"""
+            try:
+                res = await ai_provider.generate_json(prompt)
+                q_data = res.get("data", {}).get("questions", [])
+                if isinstance(q_data, list) and len(q_data) == 5:
+                    questions = [q.strip() for q in q_data]
+            except Exception:
+                pass
 
-        questions = []
-        try:
-            res = await ai_provider.generate_json(prompt)
-            q_data = res.get("data", {}).get("questions", [])
-            if isinstance(q_data, list) and len(q_data) == 5:
-                questions = [q.strip() for q in q_data]
-        except Exception:
-            pass
-
-        if len(questions) != 5:
+        if len(questions) < 5 and mode_lower != "sjt":
             # Resilient fallback question set tailored to role
-            questions = [
+            tech_fallbacks = [
                 f"Explain the core architectural components and design patterns in a modern {norm_role} system.",
                 "How do you diagnose and optimize database queries and server bottlenecks?",
                 "Describe a difficult concurrency, memory, or state management bug you resolved.",
                 "How do you design resilient APIs and ensure zero-downtime deployments?",
                 "What testing strategies (unit, integration, e2e) do you implement for production readiness?"
             ]
+            for tf in tech_fallbacks:
+                if len(questions) >= 5:
+                    break
+                questions.append(tf)
 
         start_time = datetime.utcnow() if is_timed else None
 
@@ -83,6 +175,7 @@ Output ONLY a JSON object:
             "userId": user_id,
             "role": norm_role,
             "level": norm_level,
+            "company": norm_company or None,
             "interviewMode": interview_mode,
             "questions": questions,
             "totalQuestions": len(questions),
@@ -103,7 +196,8 @@ Output ONLY a JSON object:
             "isTimedInterview": is_timed,
             "duration": duration,
             "startTime": start_time.isoformat() if start_time else None,
-            "isResumeGrounded": bool(resume_data)
+            "isResumeGrounded": bool(resume_data),
+            "company": norm_company or None
         }
 
     @classmethod
@@ -117,18 +211,310 @@ Output ONLY a JSON object:
         question_index = payload.get("questionIndex")
         doc_question = question
 
-        if session_id:
+        # Pre-resolve question document from questionId or question text if available
+        q_doc = None
+        q_id = payload.get("questionId")
+        if q_id:
             try:
-                sess = await db["interviewsessions"].find_one({"_id": to_object_id(session_id), "userId": user_id})
-                if sess and "questions" in sess:
-                    clean_questions = [str(q).strip() for q in sess["questions"]]
-                    if question_index is None and question.strip() in clean_questions:
-                        question_index = clean_questions.index(question.strip())
-                    if question_index is not None and clean_questions.count(question.strip()) > 1:
-                        doc_question = f"{question.strip()} (Part {question_index + 1})"
+                q_doc = await db["questions"].find_one({"_id": to_object_id(q_id)})
             except Exception:
-                if question_index is None:
-                    question_index = 0
+                pass
+        if not q_doc and question:
+            clean_q = question.strip()
+            q_doc = await db["questions"].find_one({
+                "$or": [
+                    {"questionText": clean_q},
+                    {"title": clean_q}
+                ]
+            })
+            if not q_doc and len(clean_q) > 25:
+                q_doc = await db["questions"].find_one({
+                    "$or": [
+                        {"questionText": {"$regex": f"^{re.escape(clean_q[:35])}", "$options": "i"}},
+                        {"title": {"$regex": f"^{re.escape(clean_q[:35])}", "$options": "i"}}
+                    ]
+                })
+
+        # Pre-fetch session if sessionId provided
+        sess = None
+        if session_id:
+            sess_oid = to_object_id(session_id)
+            if sess_oid:
+                sess_any = await db["interviewsessions"].find_one({"_id": sess_oid})
+                if sess_any:
+                    if sess_any.get("userId") != user_id:
+                        raise PermissionError("Unauthorized access to interview session: session belongs to another candidate.")
+                    sess = sess_any
+
+        # Determine whether question is SJT / single_choice
+        is_sjt = False
+        if q_doc and q_doc.get("responseFormat") == "single_choice":
+            is_sjt = True
+        elif sess and "questions" in sess and question_index is not None:
+            try:
+                idx_check = int(question_index)
+                if 0 <= idx_check < len(sess["questions"]):
+                    q_item = sess["questions"][idx_check]
+                    if isinstance(q_item, dict) and q_item.get("responseFormat") == "single_choice":
+                        is_sjt = True
+            except (ValueError, TypeError, AttributeError):
+                pass
+
+        # =========================================================================
+        # 1. SJT STRICT SESSION & QUESTION VALIDATION (responseFormat == single_choice)
+        # =========================================================================
+        if is_sjt:
+            # Step 0: Fail-closed index guard — required uniqueness index must be active on the database
+            if not await is_results_unique_index_valid(db):
+                raise SJTIndexUnavailableError(
+                    "Situational Judgement evaluation is temporarily unavailable because database integrity enforcement is not ready."
+                )
+
+            # Rule 1: Non-empty sessionId required
+            if not session_id or not str(session_id).strip():
+                raise SJTValidationError("sessionId is required for Situational Judgement single-choice questions.")
+
+            # Rule 2: Valid ObjectId format
+            sess_oid = to_object_id(session_id)
+            if not sess_oid:
+                raise SJTValidationError(f"Invalid sessionId format: '{session_id}'.")
+
+            # Rule 3 & 4: Existing session belonging to authenticated user
+            if not sess:
+                sess_exists_any = await db["interviewsessions"].find_one({"_id": sess_oid})
+                if not sess_exists_any:
+                    raise SessionNotFoundError(f"Interview session '{session_id}' not found.")
+                else:
+                    raise PermissionError("Unauthorized access to interview session: session belongs to another candidate.")
+
+            # Rule 5: Question index required, must be valid integer, and within bounds
+            if question_index is None:
+                raise SJTValidationError("questionIndex is required for Situational Judgement single-choice questions.")
+            try:
+                q_idx = int(question_index)
+            except (ValueError, TypeError):
+                raise SJTValidationError("questionIndex must be a valid integer.")
+
+            sess_questions = sess.get("questions", [])
+            if q_idx < 0 or q_idx >= len(sess_questions):
+                raise SJTValidationError(
+                    f"questionIndex {q_idx} is out of bounds for session containing {len(sess_questions)} questions."
+                )
+
+            # Rule 6: Indexed session question must actually be single_choice
+            stored_q = sess_questions[q_idx]
+            stored_format = stored_q.get("responseFormat") if isinstance(stored_q, dict) else None
+            if stored_format != "single_choice":
+                raise SJTValidationError(
+                    f"Indexed session question at index {q_idx} is not a single-choice question."
+                )
+
+            # Rule 7: Question identity must match the stored question associated with that session entry
+            stored_qid = str(stored_q.get("id") or stored_q.get("_id") or "").strip()
+            if payload.get("questionId"):
+                client_qid = str(payload["questionId"]).strip()
+                if stored_qid and client_qid != stored_qid:
+                    raise SJTValidationError(
+                        f"Client-supplied questionId '{client_qid}' does not match the stored session questionId '{stored_qid}' at index {q_idx}."
+                    )
+
+            stored_qtext = (stored_q.get("questionText") or stored_q.get("title") or "").strip() if isinstance(stored_q, dict) else str(stored_q).strip()
+            if question:
+                client_qtext = question.strip()
+                if stored_qtext and client_qtext != stored_qtext:
+                    raise SJTValidationError(
+                        f"Client-supplied question text does not match the stored session question text at index {q_idx}."
+                    )
+
+            # Use verified stored question text & document from DB
+            doc_question = stored_qtext or doc_question
+            if not q_doc or (stored_qid and str(q_doc.get("_id")) != stored_qid):
+                if stored_qid:
+                    q_doc = await db["questions"].find_one({"_id": to_object_id(stored_qid)})
+                if not q_doc:
+                    q_doc = stored_q
+
+            # Validate options: require exactly 4 options
+            options = q_doc.get("options")
+            if not isinstance(options, list) or len(options) != 4:
+                raise SJTValidationError(
+                    f"Single-choice question configuration error: exactly 4 options required, found {len(options) if isinstance(options, list) else 0}."
+                )
+
+            # Validate answer: require non-empty valid option
+            if not answer or answer.strip() not in [opt.strip() for opt in options]:
+                raise SJTValidationError(
+                    "Submission rejected: A valid option from the provided 4 choices must be selected."
+                )
+
+            # Check existing attempt for this (userId, sessionId, questionIndex)
+            existing = await db["results"].find_one({
+                "userId": user_id,
+                "sessionId": session_id,
+                "questionIndex": q_idx
+            })
+            if existing:
+                existing_ans = (existing.get("answer") or "").strip().lower()
+                submitted_ans = answer.strip().lower()
+                if existing_ans == submitted_ans:
+                    # Same-answer retry: return existing evaluation idempotently without disclosure
+                    return {
+                        "sessionId": session_id,
+                        "questionIndex": existing.get("questionIndex", q_idx),
+                        "score": existing.get("score", 0),
+                        "attemptStatus": existing.get("attemptStatus", "Attempted"),
+                        "status": "Correct" if existing.get("score", 0) == 100 else "Incorrect",
+                        "feedback": existing.get("feedback", ""),
+                        "strengths": existing.get("strengths", []),
+                        "weaknesses": existing.get("weaknesses", []),
+                        "correctAnswer": existing.get("correctAnswer"),
+                        "topicCategory": existing.get("topicCategory", q_doc.get("topic", "Behavioral Interview")),
+                        "isVerifiedAiEvaluation": existing.get("isVerifiedAiEvaluation", True),
+                        "evaluationStatus": existing.get("evaluationStatus", "Objective Evaluation"),
+                        "evaluationDisclaimer": existing.get("evaluationDisclaimer", "Objective Situational Judgement scoring based on verified engineering workplace rubric."),
+                        "retryAllowed": False
+                    }
+                else:
+                    # Different-answer retry: reject with 409 without answer-key disclosure
+                    raise SJTAttemptConflictError(
+                        "Attempt already completed: Only one attempt is permitted per Situational Judgement question per session."
+                    )
+
+            # Evaluate valid attempt
+            correct_ans = q_doc.get("correctAnswer", "").strip()
+            explanation_text = q_doc.get("explanation", "")
+            is_correct = answer.strip().lower() == correct_ans.lower()
+            score = 100 if is_correct else 0
+
+            eval_result = {
+                "score": score,
+                "attemptStatus": "Attempted",
+                "status": "Correct" if is_correct else "Incorrect",
+                "feedback": f"{'Optimal course of action chosen.' if is_correct else 'Suboptimal course of action selected.'} {explanation_text}",
+                "strengths": ["Selected the optimal workplace response upholding engineering best practices"] if is_correct else [],
+                "weaknesses": [] if is_correct else ["Action chosen does not effectively mitigate workplace or engineering risk"],
+                "correctAnswer": correct_ans,
+                "topicCategory": q_doc.get("topic", "Behavioral Interview"),
+                "isVerifiedAiEvaluation": True,
+                "evaluationStatus": "Objective Evaluation",
+                "evaluationDisclaimer": "Objective Situational Judgement scoring based on verified engineering workplace rubric."
+            }
+
+            res_doc = {
+                "userId": user_id,
+                "sessionId": session_id,
+                "questionIndex": q_idx,
+                "question": doc_question,
+                "answer": answer,
+                "score": score,
+                "isVerifiedAiEvaluation": True,
+                "evaluationStatus": eval_result["evaluationStatus"],
+                "evaluationDisclaimer": eval_result["evaluationDisclaimer"],
+                "feedback": eval_result.get("feedback"),
+                "strengths": eval_result.get("strengths", []),
+                "weaknesses": eval_result.get("weaknesses", []),
+                "correctAnswer": eval_result.get("correctAnswer"),
+                "attemptStatus": "Attempted",
+                "updatedAt": datetime.utcnow()
+            }
+
+            # Atomic persistence with unique constraint race protection
+            try:
+                res_doc["createdAt"] = datetime.utcnow()
+                await db["results"].insert_one(res_doc)
+            except Exception as exc:
+                if "duplicate key" in str(exc).lower() or "e11000" in str(exc).lower():
+                    winner = await db["results"].find_one({
+                        "userId": user_id,
+                        "sessionId": session_id,
+                        "questionIndex": q_idx
+                    })
+                    if winner:
+                        if (winner.get("answer") or "").strip().lower() == answer.strip().lower():
+                            return {
+                                "sessionId": session_id,
+                                "questionIndex": winner.get("questionIndex", q_idx),
+                                "score": winner.get("score", 0),
+                                "attemptStatus": winner.get("attemptStatus", "Attempted"),
+                                "status": "Correct" if winner.get("score", 0) == 100 else "Incorrect",
+                                "feedback": winner.get("feedback", ""),
+                                "strengths": winner.get("strengths", []),
+                                "weaknesses": winner.get("weaknesses", []),
+                                "correctAnswer": winner.get("correctAnswer"),
+                                "topicCategory": winner.get("topicCategory", q_doc.get("topic", "Behavioral Interview")),
+                                "isVerifiedAiEvaluation": winner.get("isVerifiedAiEvaluation", True),
+                                "evaluationStatus": winner.get("evaluationStatus", "Objective Evaluation"),
+                                "evaluationDisclaimer": winner.get("evaluationDisclaimer", "Objective Situational Judgement scoring based on verified engineering workplace rubric."),
+                                "retryAllowed": False
+                            }
+                        else:
+                            raise SJTAttemptConflictError(
+                                "Attempt already completed: Only one attempt is permitted per Situational Judgement question per session."
+                            )
+                raise
+
+            # Update mistakes if score < 60
+            if score < 60:
+                await MistakeLedgerService.record_attempt_effect(
+                    user_id=user_id,
+                    domain="Interview",
+                    topic=eval_result.get("topicCategory", "Behavioral Interview"),
+                    operation_id=f"{session_id}:sjt_{q_idx}",
+                    source_id=f"{session_id}_{q_idx}",
+                    extra_fields={"question": doc_question[:120]}
+                )
+
+            # Update overall session score
+            user_session = await db["interviewsessions"].find_one({"_id": sess_oid, "userId": user_id})
+            if user_session:
+                all_results = await db["results"].find({"sessionId": session_id, "userId": user_id}).to_list(20)
+                if all_results:
+                    avg_score = round(sum(r.get("score", 0) for r in all_results) / len(all_results))
+                    total_expected = user_session.get("totalQuestions") or len(user_session.get("questions", [])) or 5
+                    is_completed = len(all_results) >= total_expected
+                    update_data = {
+                        "overallScore": avg_score,
+                        "status": "Completed" if is_completed else user_session.get("status", "In Progress")
+                    }
+                    if is_completed and not user_session.get("completedAt"):
+                        update_data["completedAt"] = datetime.utcnow()
+                    await db["interviewsessions"].update_one(
+                        {"_id": sess_oid, "userId": user_id},
+                        {"$set": update_data}
+                    )
+
+            event_bus.emit("interview.completed", {"userId": user_id, "score": score})
+            eval_result["sessionId"] = session_id
+            eval_result["questionIndex"] = q_idx
+            return eval_result
+
+        # =========================================================================
+        # 2. OPEN-ENDED & TECHNICAL EVALUATION PATH (Iterative practice permitted)
+        # =========================================================================
+        # Canonical questionIndex resolution for open-ended session questions
+        if sess and "questions" in sess:
+            sess_questions = sess["questions"]
+            if question_index is None and question:
+                clean_q_txt = question.strip()
+                for idx, sq in enumerate(sess_questions):
+                    sq_txt = (sq.get("questionText") or sq.get("title") or "").strip() if isinstance(sq, dict) else str(sq).strip()
+                    if sq_txt == clean_q_txt:
+                        question_index = idx
+                        break
+            if question_index is not None:
+                clean_questions = [
+                    (q.get("questionText") or q.get("title") or "").strip() if isinstance(q, dict) else str(q).strip()
+                    for q in sess_questions
+                ]
+                if clean_questions.count(question.strip()) > 1:
+                    doc_question = f"{question.strip()} (Part {question_index + 1})"
+
+        if question_index is None:
+            question_index = 0
+
+        if not question and q_doc:
+            question = (q_doc.get("questionText") or q_doc.get("title") or "").strip()
+            doc_question = question
 
         if not answer:
             empty_result = {
@@ -147,26 +533,39 @@ Output ONLY a JSON object:
             }
             return empty_result
 
+        eval_result = None
+        is_verified_ai = False
+
+        # Open-ended evaluation with question-specific rubric
+        rubric = q_doc.get("rubric") if q_doc else None
+        purpose = q_doc.get("questionPurpose", "behavioral") if q_doc else "general"
+
+        rubric_section = ""
+        if rubric and isinstance(rubric, dict):
+            rubric_section = f"\nSpecific Evaluation Rubric (Purpose: {purpose.replace('_', ' ').title()}):\n"
+            for crit, desc in rubric.items():
+                rubric_section += f"- {crit.replace('_', ' ').title()}: {desc}\n"
+
         eval_prompt = f"""You are an expert interviewer evaluating a candidate answer for InterviewPilot AI.
 Role: {role}
 Level: {level}
 Question: {question}
+Question Purpose: {purpose}
+{rubric_section}
 Candidate Answer: {answer}
 
-Evaluate the response rigorously.
+Evaluate the response rigorously based on the provided evaluation criteria.
 Return ONLY valid JSON matching:
 {{
   "score": 85,
   "attemptStatus": "Attempted",
-  "feedback": "Concise 2-3 sentence evaluation summarizing the candidate's answer quality.",
+  "feedback": "Concise 2-3 sentence evaluation summarizing how the candidate satisfied the rubric.",
   "strengths": ["Strength 1", "Strength 2"],
   "weaknesses": ["Area for improvement 1"],
   "correctAnswer": "Ideal high-scoring model response.",
-  "topicCategory": "System Design"
+  "topicCategory": "Behavioral Interview"
 }}"""
 
-        eval_result = None
-        is_verified_ai = False
         try:
             res = await ai_provider.generate_json(eval_prompt)
             eval_data = res.get("data")
@@ -183,7 +582,7 @@ Return ONLY valid JSON matching:
             ans_lower = answer.lower()
             words = ans_lower.split()
             word_count = len(words)
-            
+
             # Extract meaningful question terms (including 3-letter technical acronyms like DNS, SQL, API, CPU, RAM)
             stopwords = {
                 "what", "how", "why", "when", "where", "which", "with", "from", "that", "this",
@@ -196,7 +595,7 @@ Return ONLY valid JSON matching:
                 for w in q_lower.split()
                 if (len(w.strip("?,.:;\"'()-_")) >= 3) and (w.strip("?,.:;\"'()-_") not in stopwords)
             ]
-            
+
             def stem_word(w: str) -> str:
                 clean = w.strip("?,.:;\"'()-_").lower()
                 for suf in ["ing", "tion", "tions", "ies", "es", "ed", "s"]:
@@ -212,7 +611,7 @@ Return ONLY valid JSON matching:
                 if term in ans_lower or any(term in s or s in term for s in ans_stems if len(s) >= 4)
             ]
 
-            
+
             # Domain-specific technical signals
             tech_vocabulary = {
                 "api", "rest", "graphql", "grpc", "cache", "redis", "memcached", "database", "sql", "nosql",
@@ -256,7 +655,7 @@ Return ONLY valid JSON matching:
                     )
                     if other_matches > 0:
                         has_domain_mismatch = True
-            
+
             # Structural/depth indicators
             has_cause_effect = any(
                 phr in ans_lower
@@ -315,7 +714,7 @@ Return ONLY valid JSON matching:
                 tech_score = min(35, len(matched_tech) * 7)
                 has_coherent_sentences = len(sentences) >= 2 and word_count >= 25
                 depth_score = (18 if (has_cause_effect or has_coherent_sentences) else 10) + (12 if has_metrics else 6)
-                
+
                 length_mult = 0.8 if word_count < 25 else 1.0
                 calculated_score = int((relevance_score + tech_score + depth_score) * length_mult)
                 calculated_score = min(90, max(30, calculated_score))
@@ -373,9 +772,7 @@ Return ONLY valid JSON matching:
             "updatedAt": datetime.utcnow()
         }
 
-        # Intended unique identity:
-        # For session questions: (userId, sessionId, questionIndex).
-        # This prevents duplicate question text within the same session from overwriting another question.
+        # Open-ended answer persistence (upsert enables iterative practice)
         if session_id and question_index is not None:
             upsert_filter = {
                 "userId": user_id,
@@ -415,19 +812,14 @@ Return ONLY valid JSON matching:
                 raise
 
         if score < 60:
-            await db["mistakes"].update_one(
-                {"userId": user_id, "topic": eval_result.get("topicCategory", "Interview Fundamentals")},
-                {
-                    "$set": {
-                        "domain": "Interview",
-                        "topic": eval_result.get("topicCategory", "Interview Fundamentals"),
-                        "lastAttemptAt": datetime.utcnow(),
-                        "resolved": False,
-                        "question": question[:120]
-                    },
-                    "$inc": {"attemptCount": 1}
-                },
-                upsert=True
+            tech_op_suffix = f"q_{question_index}" if question_index is not None else hashlib.md5(question.strip().encode()).hexdigest()[:12]
+            await MistakeLedgerService.record_attempt_effect(
+                user_id=user_id,
+                domain="Interview",
+                topic=eval_result.get("topicCategory", "Interview Fundamentals"),
+                operation_id=f"{session_id or 'tech'}:{tech_op_suffix}",
+                source_id=f"{session_id or 'tech'}_{tech_op_suffix}",
+                extra_fields={"question": question[:120]}
             )
 
         # Update overall session score only when all expected questions are evaluated
@@ -471,7 +863,7 @@ Return ONLY valid JSON matching:
             raise ValueError("Session not found")
 
         questions_results = await db["results"].find({"sessionId": session_id, "userId": user_id}).to_list(30)
-        
+
         # Align results 1-to-1 with session questions
         session_questions = session.get("questions", [])
         ordered_results = []
@@ -479,7 +871,7 @@ Return ONLY valid JSON matching:
         result_by_idx = {r.get("questionIndex"): r for r in questions_results if r.get("questionIndex") is not None}
 
         for idx, q_text in enumerate(session_questions):
-            q_clean = q_text.strip()
+            q_clean = (q_text.get("questionText") or q_text.get("title") or "").strip() if isinstance(q_text, dict) else str(q_text).strip()
             # Prioritize exact questionIndex match, which is the stable unique identifier
             if idx in result_by_idx:
                 ordered_results.append(result_by_idx[idx])
@@ -504,7 +896,9 @@ Return ONLY valid JSON matching:
     async def delete_session(cls, user_id: str, session_id: str) -> Dict[str, str]:
         db = get_database()
         sess_oid = to_object_id(session_id)
-        await db["interviewsessions"].delete_one({"_id": sess_oid, "userId": user_id})
+        res = await db["interviewsessions"].delete_one({"_id": sess_oid, "userId": user_id})
+        if res.deleted_count == 0:
+            raise ValueError("Session not found")
         await db["results"].delete_many({"sessionId": session_id, "userId": user_id})
         return {"message": "Interview session deleted successfully"}
 

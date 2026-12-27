@@ -12,11 +12,11 @@ function Pagination({
   }
 
   return (
-    <div className="flex justify-center items-center gap-2 mt-8">
+    <div className="flex justify-center items-center gap-2 mt-8 text-text-primary">
       <button
         disabled={currentPage === 1}
         onClick={() => onPageChange?.(currentPage - 1)}
-        className="px-4 py-2 rounded-lg border disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-100"
+        className="px-4 py-2 rounded-lg border border-border bg-surface hover:bg-surface-hover disabled:opacity-50 disabled:cursor-not-allowed"
       >
         Previous
       </button>
@@ -27,8 +27,8 @@ function Pagination({
           onClick={() => onPageChange?.(page)}
           className={`w-10 h-10 rounded-lg transition ${
             currentPage === page
-              ? "bg-indigo-600 text-white"
-              : "border hover:bg-gray-100"
+              ? "bg-primary-600 text-white"
+              : "border border-border bg-surface hover:bg-surface-hover"
           }`}
         >
           {page}
@@ -38,7 +38,7 @@ function Pagination({
       <button
         disabled={currentPage === totalPages}
         onClick={() => onPageChange?.(currentPage + 1)}
-        className="px-4 py-2 rounded-lg border disabled:opacity-50 disabled:cursor-not-allowed hover:bg-gray-100"
+        className="px-4 py-2 rounded-lg border border-border bg-surface hover:bg-surface-hover disabled:opacity-50 disabled:cursor-not-allowed"
       >
         Next
       </button>

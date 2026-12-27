@@ -21,27 +21,27 @@ function HistoryCard({
 
   const scoreColor =
     score >= 80
-      ? "text-green-600"
+      ? "text-emerald-700 dark:text-emerald-400"
       : score >= 60
-      ? "text-yellow-600"
-      : "text-red-600";
+      ? "text-amber-700 dark:text-amber-400"
+      : "text-rose-700 dark:text-rose-400";
 
   return (
     <div
-      className={`bg-white rounded-xl shadow border p-5 transition ${
+      className={`bg-surface text-text-primary rounded-xl shadow-sm border border-border p-5 transition ${
         isBusy ? "opacity-70" : "hover:shadow-lg"
       }`}
     >
       <div className="flex flex-col lg:flex-row justify-between gap-5">
         <div className="space-y-2">
-          <h3 className="text-lg font-semibold">
+          <h3 className="text-lg font-semibold text-text-primary">
             {interview?.role || "Interview"}
           </h3>
-          <div className="flex items-center gap-2 text-gray-500 text-sm">
+          <div className="flex items-center gap-2 text-text-secondary text-sm">
             <FaUserTie />
             <span>{interview?.level || "-"}</span>
           </div>
-          <div className="flex items-center gap-2 text-gray-500 text-sm">
+          <div className="flex items-center gap-2 text-text-muted text-sm">
             <FaCalendarAlt />
             <span>
               {interview?.createdAt

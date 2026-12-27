@@ -49,9 +49,7 @@ async def send_test_email(current_user: Dict[str, Any] = Depends(get_current_use
     if not user_email:
         return {"success": False, "message": "Authenticated user does not have an email address."}
 
-    import importlib
-    import services_py.email_service
-    importlib.reload(services_py.email_service)
+    from services_py.email_service import email_service
     from services_py.notification_service import notification_service
     test_key = f"email_test_{current_user.get('id')}_{int(datetime.utcnow().timestamp())}"
 
@@ -75,7 +73,7 @@ async def send_test_email(current_user: Dict[str, Any] = Depends(get_current_use
         subject=subject
     )
 
-    result = services_py.email_service.email_service.send_email(
+    result = await email_service.send_email_async(
         to_email=user_email,
         subject=subject,
         html_content=html_content,

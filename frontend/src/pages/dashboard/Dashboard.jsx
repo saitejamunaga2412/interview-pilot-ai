@@ -1,1216 +1,1697 @@
-import React, { useState, useEffect, useMemo } from "react";
-import { useNavigate } from "react-router-dom";
-import { motion } from "framer-motion";
-import { 
-  ArrowRight, CheckCircle2, Sparkles, AlertCircle, Bot, Target,
-  Award, TrendingUp, RefreshCw, Zap, FileText, ChevronRight, BookmarkCheck,
-  Building2, Code2, Clock, Check, Flame, ShieldCheck, Layers, BookOpen
+import React, { useState, useEffect, useCallback, useMemo, Suspense, lazy } from "react";
+import { useNavigate, Link } from "react-router-dom";
+import {
+  Sparkles,
+  Target,
+  Award,
+  TrendingUp,
+  AlertCircle,
+  ArrowRight,
+  CheckCircle2,
+  Code2,
+  Brain,
+  Bot,
+  FileText,
+  Building2,
+  Compass,
+  Clock,
+  RefreshCw,
+  ChevronRight,
+  Flame,
+  ShieldCheck,
+  BookOpen,
+  ExternalLink,
+  ClipboardCheck,
+  History,
+  Layers,
 } from "lucide-react";
 import {
   ResponsiveContainer,
   LineChart,
   Line,
-  BarChart,
-  Bar,
-  RadarChart,
-  Radar,
-  PolarGrid,
-  PolarAngleAxis,
   XAxis,
   YAxis,
-  Tooltip
+  Tooltip as RechartsTooltip,
 } from "recharts";
 import { useAuth } from "../../hooks/useAuth";
-import { useDashboardData } from "../../hooks/useDashboardData";
-import { ErrorState } from "../../components/ui/States";
-import { updateProfile } from "../../services/profileApi";
 import api from "../../services/api";
+import { Card, CardHeader, CardTitle, CardContent } from "../../components/ui/Card";
+import { Button } from "../../components/ui/Button";
+import { Badge } from "../../components/ui/Badge";
+import { Progress } from "../../components/ui/Progress";
+import { Skeleton, SkeletonText } from "../../components/ui/Skeleton";
+import { ErrorState } from "../../components/ui/States";
+import { ChartTooltip } from "../../components/ui/ChartContainer";
 import ReadinessReportModal from "../../components/dashboard/ReadinessReportModal";
+import { EmptyDiagnosticIllustration } from "../../components/illustrations/PlacementIllustrations";
+import { cn } from "../../utils/cn";
+
+const PlacementJourney3DWidget = lazy(() =>
+  import("../../components/dashboard/PlacementJourney3DWidget")
+);
+
+function ReadinessRing({ score, hasActivity, status }) {
+  const radius = 52;
+  const circumference = 2 * Math.PI * radius;
+  const clamped = hasActivity ? Math.max(0, Math.min(100, Number(score) || 0)) : 0;
+  const dashOffset = circumference - (clamped / 100) * circumference;
+
+  const strokeColor = !hasActivity
+    ? "var(--border-strong, #64748b)"
+    : clamped >= 75
+      ? "#10b981"
+      : clamped >= 45
+        ? "#f59e0b"
+        : "#C83E21";
+
+  return (
+    <div className="relative w-36 h-36 mx-auto flex items-center justify-center">
+      <svg viewBox="0 0 128 128" className="w-full h-full -rotate-90" aria-hidden="true">
+        <circle
+          cx="64"
+          cy="64"
+          r={radius}
+          fill="none"
+          className="stroke-surface-2"
+          strokeWidth="10"
+        />
+        <circle
+          cx="64"
+          cy="64"
+          r={radius}
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth="10"
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={hasActivity ? dashOffset : circumference * 0.92}
+          style={{ transition: "stroke-dashoffset 0.6s ease" }}
+        />
+      </svg>
+      <div className="absolute inset-0 flex flex-col items-center justify-center text-center px-2">
+        {hasActivity ? (
+          <>
+            <span className="text-3xl font-extrabold font-display text-text-primary leading-none">
+              {clamped}%
+            </span>
+            <span className="text-[10px] font-semibold uppercase tracking-wide text-text-muted mt-1">
+              {status === "READY"
+                ? "Ready"
+                : status === "NEARLY READY"
+                  ? "Nearly Ready"
+                  : "Calibrating"}
+            </span>
+          </>
+        ) : (
+          <>
+            <span className="text-xs font-bold text-amber-600 dark:text-amber-400 leading-tight">
+              Baseline Pending
+            </span>
+            <span className="text-[10px] text-text-muted mt-1">Awaiting Check</span>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
 
 export default function Dashboard() {
   const navigate = useNavigate();
-  const { user, login, refreshProfile, setUser } = useAuth();
-  const {
-    loading,
-    error,
-    fetchHistory,
-    history,
-    memory,
-    globalDashboard,
-  } = useDashboardData();
+  const { user } = useAuth();
 
-  // Intelligence State
-  const [dailyPlanData, setDailyPlanData] = useState(null);
-  const [weaknessData, setWeaknessData] = useState(null);
-  const [adaptiveData, setAdaptiveData] = useState(null);
-  const [readinessReport, setReadinessReport] = useState(null);
+  // Core Intelligence State
+  const [globalData, setGlobalData] = useState(null);
+  const [dailyPlan, setDailyPlan] = useState(null);
+  const [unresolvedMistakes, setUnresolvedMistakes] = useState([]);
+  const [codingSubmissions, setCodingSubmissions] = useState([]);
+  const [assessmentHistory, setAssessmentHistory] = useState([]);
+  const [learningDashboard, setLearningDashboard] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [error, setError] = useState(null);
+
+  // Recent Activity Filter Tab
+  const [activityTab, setActivityTab] = useState("overview"); // "overview" | "coding_learning" | "assessments"
   const [isReportOpen, setIsReportOpen] = useState(false);
-  const [mistakeStats, setMistakeStats] = useState(null);
-  const [recentMistakes, setRecentMistakes] = useState([]);
-  const [latestSimulation, setLatestSimulation] = useState(null);
-  const [returnSummary, setReturnSummary] = useState(null);
 
-  const [aiRecommendation, setAiRecommendation] = useState(null);
-  const [showBaselinePrompt, setShowBaselinePrompt] = useState(false);
-  const [isStartingAssessment, setIsStartingAssessment] = useState(false);
+  const greeting = useMemo(() => {
+    const hour = new Date().getHours();
+    const name = user?.name ? user.name.split(" ")[0] : "Candidate";
+    if (hour < 12) return `Good morning, ${name}`;
+    if (hour < 17) return `Good afternoon, ${name}`;
+    return `Good evening, ${name}`;
+  }, [user?.name]);
 
-  // Fetch intelligence data
-  useEffect(() => {
-    async function loadIntelligence() {
-      try {
-        const [planRes, weakRes, adaptRes, repRes, statsRes, listRes, simRes, returnRes, aiRecRes] = await Promise.all([
-          api.get("/dashboard/daily-plan").catch(() => null),
-          api.get("/dashboard/weakness-recovery").catch(() => null),
-          api.get("/dashboard/adaptive-difficulty").catch(() => null),
-          api.get("/dashboard/readiness-report").catch(() => null),
-          api.get("/mistakes/stats").catch(() => null),
-          api.get("/mistakes?limit=2&status=unresolved").catch(() => null),
-          api.get("/simulation/history").catch(() => null),
-          api.get("/dashboard/return-summary").catch(() => null),
-          api.get("/dashboard/ai-recommendation").catch(() => null)
+  const fetchDashboardData = useCallback(async (isManualRefresh = false) => {
+    if (isManualRefresh) setRefreshing(true);
+    else setLoading(true);
+    setError(null);
+
+    try {
+      const [globalRes, planRes, mistakesRes, subsRes, histRes, learnRes] =
+        await Promise.allSettled([
+          api.get("/dashboard/global"),
+          api.get("/dashboard/daily-plan"),
+          api.get("/mistakes?limit=6&status=unresolved"),
+          api.get("/coding/submissions"),
+          api.get("/assessment/history"),
+          api.get("/learning/dashboard"),
         ]);
 
-        if (planRes?.data?.data) setDailyPlanData(planRes.data.data);
-        if (weakRes?.data?.data) setWeaknessData(weakRes.data.data);
-        if (adaptRes?.data?.data) setAdaptiveData(adaptRes.data.data);
-        if (repRes?.data?.data) setReadinessReport(repRes.data.data);
-        if (statsRes?.data?.data) setMistakeStats(statsRes.data.data);
-        if (listRes?.data?.data?.mistakes) setRecentMistakes(listRes.data.data.mistakes);
-        if (simRes?.data?.data && simRes.data.data.length > 0) {
-          setLatestSimulation(simRes.data.data[0]);
-        }
-        if (returnRes?.data?.data) setReturnSummary(returnRes.data.data);
-        if (aiRecRes?.data?.data) setAiRecommendation(aiRecRes.data.data);
-      } catch (err) {
-        console.warn("Intelligence load warning:", err);
+      if (globalRes.status === "fulfilled" && globalRes.value?.data?.data) {
+        setGlobalData(globalRes.value.data.data);
+      } else {
+        setGlobalData((prev) => {
+          if (!prev) setError("Unable to load placement telemetry. Please retry.");
+          return prev;
+        });
       }
-    }
 
-    loadIntelligence();
+      if (planRes.status === "fulfilled" && planRes.value?.data?.data) {
+        setDailyPlan(planRes.value.data.data);
+      }
+
+      if (mistakesRes.status === "fulfilled" && mistakesRes.value?.data?.data) {
+        const list = mistakesRes.value.data.data.mistakes || mistakesRes.value.data.data || [];
+        setUnresolvedMistakes(Array.isArray(list) ? list : []);
+      }
+
+      if (subsRes.status === "fulfilled" && subsRes.value?.data?.data) {
+        const subs = subsRes.value.data.data.submissions || subsRes.value.data.data || [];
+        setCodingSubmissions(Array.isArray(subs) ? subs : []);
+      }
+
+      if (histRes.status === "fulfilled" && histRes.value?.data?.data) {
+        const hist = histRes.value.data.data;
+        setAssessmentHistory(Array.isArray(hist) ? hist : hist.attempts || []);
+      }
+
+      if (learnRes.status === "fulfilled" && learnRes.value?.data?.data) {
+        setLearningDashboard(learnRes.value.data.data);
+      }
+    } catch (err) {
+      console.error("Dashboard load error:", err);
+      setError(err?.message || "Failed to load placement dashboard.");
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
   }, []);
 
-  const hasEvaluatedScore = Boolean(
-    readinessReport?.hasActivity || 
-    (globalDashboard?.codingStats?.problemsSolved > 0) || 
-    (history && history.length > 0) || 
-    ((readinessReport?.overallReadiness || 0) > 0)
-  );
-  const readinessScore = hasEvaluatedScore ? (readinessReport?.overallReadiness ?? globalDashboard?.placementReadinessScore ?? 0) : 0;
-  const targetRole = user?.targetRole || user?.career?.targetRole || memory?.careerGoal?.targetRole || "Software Engineer";
+  useEffect(() => {
+    fetchDashboardData();
+  }, [fetchDashboardData]);
 
-  // Onboarding Wizard State
-  const [onboardStep, setOnboardStep] = useState(1);
-  const [selectedRole, setSelectedRole] = useState(user?.career?.targetRole || "Software Engineer");
-  const [selectedCompanies, setSelectedCompanies] = useState(
-    user?.career?.targetCompanies?.length ? user.career.targetCompanies : ["Google", "Amazon", "TCS"]
-  );
-  const [prepLevel, setPrepLevel] = useState(user?.career?.currentSkillLevel || "Beginner");
-  const [selectedLang, setSelectedLang] = useState(user?.career?.preferredLanguage || "Python");
-  const [selectedHours, setSelectedHours] = useState(user?.career?.dailyHours || 1);
-  const [improveFirst, setImproveFirst] = useState(user?.learningPreferences?.interests?.[0] || "Coding");
-  const [isOnboardingSaving, setIsOnboardingSaving] = useState(false);
-
-  const toggleCompany = (company) => {
-    setSelectedCompanies(prev =>
-      prev.includes(company)
-        ? (prev.length > 1 ? prev.filter(c => c !== company) : prev)
-        : [...prev, company]
-    );
-  };
-
-  const isProfileIncomplete = Boolean(
-    user && (
-      user.onboardingCompleted === false || 
-      (!user.career?.targetRole && !user?.targetRole && user.onboardingCompleted !== true)
-    )
-  );
-
-  const handleOnboardingSubmit = async () => {
-    try {
-      setIsOnboardingSaving(true);
-      const payload = {
-        onboardingCompleted: true,
-        career: {
-          ...user?.career,
-          targetRole: selectedRole,
-          targetCompanies: selectedCompanies,
-          currentSkillLevel: prepLevel,
-          preferredLanguage: selectedLang,
-          dailyHours: selectedHours
-        },
-        learningPreferences: {
-          ...user?.learningPreferences,
-          interests: [improveFirst],
-          preferredLanguage: selectedLang
-        }
-      };
-      const response = await updateProfile(payload);
-      if (response?.success) {
-        if (refreshProfile) {
-          await refreshProfile();
-        } else if (setUser) {
-          setUser(response.data?.user || response.data);
-        }
-        setShowBaselinePrompt(true);
-      }
-    } catch (err) {
-      console.error("Onboarding Save Error:", err);
-    } finally {
-      setIsOnboardingSaving(false);
-    }
-  };
-
-  const handleStartBaselineAssessment = async () => {
-    try {
-      setIsStartingAssessment(true);
-      const res = await api.post("/assessment/start", {
-        assessmentType: "Baseline",
-        role: selectedRole,
-        duration: 15,
-        numQuestions: 7
-      });
-      const attempt = res.data?.data;
-      if (attempt?._id) {
-        setShowBaselinePrompt(false);
-        navigate(`/assessment/test/${attempt._id}`);
-      } else {
-        setShowBaselinePrompt(false);
-        navigate("/assessment");
-      }
-    } catch (err) {
-      console.error("Failed to start baseline assessment:", err);
-      setShowBaselinePrompt(false);
-      navigate("/assessment");
-    } finally {
-      setIsStartingAssessment(false);
-    }
-  };
-
-  // Real history analytics
-  const hasHistory = Array.isArray(history) && history.length > 0;
-
-  const trendData = useMemo(() => {
-    if (!hasHistory) return [];
-    return history.slice(-7).map((h, i) => ({
-      name: `S${i + 1}`,
-      score: h.overallScore ?? h.score ?? 70,
-      date: h.createdAt ? new Date(h.createdAt).toLocaleDateString(undefined, { month: "short", day: "numeric" }) : `Day ${i + 1}`
-    }));
-  }, [history, hasHistory]);
-
-  const weeklyActivityData = useMemo(() => {
-    const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-    if (!hasHistory) {
-      return days.map(d => ({ day: d, count: 0 }));
-    }
-    const counts = { Mon: 0, Tue: 0, Wed: 0, Thu: 0, Fri: 0, Sat: 0, Sun: 0 };
-    history.forEach(h => {
-      if (h.createdAt) {
-        const dStr = new Date(h.createdAt).toLocaleDateString(undefined, { weekday: "short" });
-        if (counts[dStr] !== undefined) counts[dStr] += 1;
-      }
-    });
-    return days.map(d => ({ day: d, count: counts[d] || 0 }));
-  }, [history, hasHistory]);
-
-  const radarData = useMemo(() => {
-    if (readinessReport?.dimensions && readinessReport.dimensions.length > 0) {
-      return readinessReport.dimensions.map(d => ({
-        subject: d.name,
-        score: d.score
-      }));
-    }
-    return [
-      { subject: "Coding", score: memory?.skillGraph?.coding ?? 0 },
-      { subject: "Aptitude", score: memory?.skillGraph?.aptitude ?? 0 },
-      { subject: "CS Core", score: memory?.skillGraph?.cs ?? 0 },
-      { subject: "Interview", score: memory?.skillGraph?.interview ?? 0 },
-      { subject: "Resume", score: memory?.skillGraph?.communication ?? 0 }
-    ];
-  }, [readinessReport, memory]);
-
-  const priorityTask = dailyPlanData?.priorityTask || {
-    title: "Initial Placement Diagnostic",
-    why: "Complete your diagnostic baseline to calibrate your target trajectory.",
-    action: "Complete 10-min skill baseline",
-    estimated: "15 min",
-    path: "/assessment",
-    domain: "Diagnostic",
-    progress: 0
-  };
-
-  const sequence = dailyPlanData?.sequence || [
-    { step: 1, name: "Coding Arena", task: "Solve 1 practice problem", estimated: "25 min", completed: false, path: "/arena" },
-    { step: 2, name: "Aptitude Drill", task: "Solve 10 quantitative questions", estimated: "20 min", completed: false, path: "/aptitude" },
-    { step: 3, name: "CS Foundations", task: "Review 1 core OS/DBMS topic", estimated: "15 min", completed: false, path: "/learning" },
-    { step: 4, name: "AI Technical Mock", task: "15-min Technical Mock Simulation", estimated: "20 min", completed: false, path: "/interview" }
-  ];
-
-  const primaryWeakness = weaknessData?.primaryWeakness || null;
-  const recoveryPlan = weaknessData?.recoveryPlan || [];
-
-  if (error) {
+  const targetRole = useMemo(() => {
     return (
-      <div className="py-12 flex justify-center">
+      user?.career?.targetRole ||
+      user?.targetRole ||
+      dailyPlan?.targetRole ||
+      "Software Engineer"
+    );
+  }, [user, dailyPlan]);
+
+  const targetCompanies = useMemo(() => {
+    const fromUser = user?.career?.targetCompanies || user?.targetCompanies;
+    if (Array.isArray(fromUser) && fromUser.length > 0) return fromUser;
+    return ["Google", "Amazon", "TCS"];
+  }, [user]);
+
+  const readinessReport = globalData?.readinessReport || {};
+  const hasActivity = Boolean(
+    readinessReport?.hasActivity ||
+      (globalData?.codingStats?.problemsSolved || 0) > 0 ||
+      (globalData?.recentInterviews?.length || 0) > 0 ||
+      (readinessReport?.overallReadiness || 0) > 0
+  );
+
+  const readinessScore = hasActivity
+    ? readinessReport?.overallReadiness ?? globalData?.placementReadinessScore ?? 0
+    : 0;
+
+  const readinessStatus = hasActivity
+    ? readinessReport?.readinessStatus ||
+      (readinessScore >= 80
+        ? "READY"
+        : readinessScore >= 60
+          ? "NEARLY READY"
+          : "NEEDS MORE PRACTICE")
+    : "BASELINE PENDING";
+
+  const learningTopics = useMemo(
+    () => (Array.isArray(learningDashboard?.topics) ? learningDashboard.topics : []),
+    [learningDashboard]
+  );
+
+  const recentLearningTopics = useMemo(
+    () =>
+      learningTopics.filter(
+        (t) => t.status === "completed" || t.status === "in_progress" || t.status === "needs_revision"
+      ),
+    [learningTopics]
+  );
+
+  const resumeUploaded = Boolean(
+    globalData?.profile?.career?.resumeUrl ||
+      globalData?.profile?.resumeUrl ||
+      globalData?.profile?.resumeData ||
+      user?.career?.resumeUrl ||
+      user?.resumeUrl
+  );
+
+  const resumeDim = useMemo(
+    () =>
+      (readinessReport?.dimensions || []).find((d) =>
+        String(d?.name || "").toLowerCase().includes("resume")
+      ),
+    [readinessReport]
+  );
+
+  const currentStageInfo = useMemo(() => {
+    const completedLessons = globalData?.learningStats?.completedTopics || 0;
+    const problemsSolved = globalData?.codingStats?.problemsSolved || 0;
+    const interviewsCount = globalData?.recentInterviews?.length || 0;
+    const activeMistakes =
+      globalData?.improvementTracking?.activeMistakes || unresolvedMistakes.length;
+
+    if (assessmentHistory.length === 0 && !hasActivity) {
+      return { step: "01 · Assess", label: "Baseline Calibration", route: "/assessment" };
+    }
+    if (completedLessons === 0) {
+      return { step: "02 · Learn", label: "Core Technical Foundations", route: "/learning" };
+    }
+    if (problemsSolved === 0 && (globalData?.aptitudeStats?.questionsSolved || 0) === 0) {
+      return { step: "03 · Practise", label: "Coding & Aptitude Drills", route: "/arena" };
+    }
+    if (interviewsCount === 0) {
+      return { step: "04 · Evaluate", label: "Mock Interview Calibration", route: "/interview" };
+    }
+    if (!resumeUploaded || activeMistakes > 0) {
+      return {
+        step: "05 · Improve",
+        label: activeMistakes > 0 ? "Mistake Remediation" : "Resume ATS Verification",
+        route: activeMistakes > 0 ? "/mistakes" : "/resume",
+      };
+    }
+    return { step: "06 · Track", label: "Readiness Optimization", route: "/history" };
+  }, [assessmentHistory.length, hasActivity, globalData, unresolvedMistakes.length, resumeUploaded]);
+
+  // Dominant single primary CTA + clear short button label (never truncates)
+  const nextBestAction = useMemo(() => {
+    if (dailyPlan?.priorityTask) {
+      const rawAction = dailyPlan.priorityTask.action || dailyPlan.priorityTask.title || "Start Next Task";
+      const conciseLabel =
+        rawAction.length > 26
+          ? rawAction.toLowerCase().includes("diagnostic")
+            ? "Start Diagnostic"
+            : rawAction.toLowerCase().includes("coding")
+              ? "Solve Coding Challenge"
+              : rawAction.toLowerCase().includes("mock") || rawAction.toLowerCase().includes("simulation")
+                ? "Start Mock Interview"
+                : rawAction.split(" ").slice(0, 3).join(" ")
+          : rawAction;
+
+      return {
+        title: dailyPlan.priorityTask.title,
+        why: dailyPlan.priorityTask.why,
+        action: conciseLabel,
+        path: dailyPlan.priorityTask.path || "/arena",
+        estimated: dailyPlan.priorityTask.estimated || null,
+        badge: dailyPlan.priorityTask.badge || "Recommended Next Step",
+      };
+    }
+
+    if (unresolvedMistakes.length > 0 && unresolvedMistakes[0].attemptCount >= 2) {
+      return {
+        title: `Remediate ${unresolvedMistakes[0].topic || "Recurring"} Errors`,
+        why: `Resolve ${unresolvedMistakes[0].attemptCount} failed attempts logged in Mistake Book.`,
+        action: "Review Mistake Book",
+        path: "/mistakes",
+        estimated: null,
+        badge: "Priority Remediation",
+      };
+    }
+
+    if (!hasActivity) {
+      return {
+        title: "Complete Initial Placement Diagnostic",
+        why: `Calibrate your baseline across Coding, Aptitude, and CS fundamentals for ${targetRole}.`,
+        action: "Start Diagnostic",
+        path: "/assessment",
+        estimated: null,
+        badge: "Baseline Calibration",
+      };
+    }
+
+    if ((globalData?.codingStats?.problemsSolved || 0) === 0) {
+      return {
+        title: "Solve Your First Problem in Coding Arena",
+        why: `Coding accounts for 30% of your placement readiness for ${targetRole}.`,
+        action: "Open Coding Arena",
+        path: "/arena",
+        estimated: null,
+        badge: "Coding Practice",
+      };
+    }
+
+    if ((globalData?.recentInterviews?.length || 0) === 0) {
+      return {
+        title: `Complete ${targetRole} Technical Mock`,
+        why: "Assess real-time technical framing and structured communication.",
+        action: "Start Mock Interview",
+        path: "/interview",
+        estimated: null,
+        badge: "Interview Studio",
+      };
+    }
+
+    return {
+      title: `Practise ${targetCompanies[0]} Target Patterns`,
+      why: `High-frequency technical round preparation for ${targetCompanies[0]}.`,
+      action: "Open Company Prep",
+      path: `/company/${encodeURIComponent(targetCompanies[0])}`,
+      estimated: null,
+      badge: "Company Preparation",
+    };
+  }, [dailyPlan, unresolvedMistakes, hasActivity, globalData, targetRole, targetCompanies]);
+
+  const previousActivity = useMemo(() => {
+    const lastLearn = globalData?.learningStats?.lastVisitedLearning;
+    if (lastLearn?.topicId && lastLearn?.title) {
+      return {
+        label: `Resume topic: ${lastLearn.title}`,
+        path: `/learning/${lastLearn.topicId}`,
+      };
+    }
+    if (codingSubmissions.length > 0) {
+      const sub = codingSubmissions[0];
+      return {
+        label: `Last coding: ${sub.problemTitle || sub.language || "Challenge"} (${sub.status || "Attempted"})`,
+        path: sub.problemId ? `/arena/${sub.problemId}` : "/arena",
+      };
+    }
+    if (assessmentHistory.length > 0) {
+      const att = assessmentHistory[0];
+      return {
+        label: `Last assessment: ${att.title || att.assessmentType || "Placement Diagnostic"}`,
+        path: "/assessments",
+      };
+    }
+    return null;
+  }, [globalData, codingSubmissions, assessmentHistory]);
+
+  // Verified 5-dimension cards (Coding, Aptitude, Learning, Resume, Interview)
+  const dimensionMeters = useMemo(() => {
+    const dims = Array.isArray(readinessReport?.dimensions) ? readinessReport.dimensions : [];
+    const findDim = (kw) => dims.find((d) => String(d?.name || "").toLowerCase().includes(kw));
+
+    const codingDim = findDim("coding");
+    const aptDim = findDim("aptitude");
+    const csDim = findDim("cs") || findDim("fundamental");
+    const intDim = findDim("interview");
+
+    const completedTopics = globalData?.learningStats?.completedTopics || 0;
+    const totalTopics =
+      globalData?.learningStats?.totalTopics || learningDashboard?.progress?.total || 0;
+    const problemsAccepted = globalData?.codingStats?.problemsSolved || 0;
+    const aptCount = globalData?.aptitudeStats?.questionsSolved || 0;
+    const aptAcc = globalData?.aptitudeStats?.accuracy || 0;
+    const interviewsCount = globalData?.recentInterviews?.length || 0;
+
+    return [
+      {
+        id: "coding",
+        title: "Coding Progress",
+        weight: "30% weight",
+        value:
+          codingSubmissions.length > 0 || problemsAccepted > 0
+            ? `${codingDim?.score ?? 0}%`
+            : "Baseline Pending",
+        detail: `${problemsAccepted} accepted (${codingSubmissions.length} submissions)`,
+        progress: codingDim?.score ?? 0,
+        measured: Boolean(codingSubmissions.length > 0 || problemsAccepted > 0),
+        source: "submissions",
+        path: "/arena",
+        icon: Code2,
+      },
+      {
+        id: "aptitude",
+        title: "Aptitude & Reasoning",
+        weight: "20% weight",
+        value: aptCount > 0 ? `${aptAcc || aptDim?.score || 0}%` : "Baseline Pending",
+        detail: aptCount > 0 ? `${aptCount} attempt(s) logged` : "No aptitude tests taken yet",
+        progress: aptCount > 0 ? aptAcc || aptDim?.score || 0 : 0,
+        measured: aptCount > 0,
+        source: "assessmentattempts",
+        path: "/aptitude",
+        icon: Brain,
+      },
+      {
+        id: "learning",
+        title: "Technical Learning",
+        weight: "20% weight",
+        value:
+          completedTopics > 0
+            ? `${Math.min(100, Math.round((completedTopics / Math.max(1, totalTopics)) * 100))}%`
+            : "Baseline Pending",
+        detail: `${completedTopics}/${totalTopics || "—"} lessons completed`,
+        progress:
+          completedTopics > 0
+            ? Math.min(100, Math.round((completedTopics / Math.max(1, totalTopics)) * 100))
+            : csDim?.score || 0,
+        measured: completedTopics > 0,
+        source: "learningprogresses",
+        path: "/learning",
+        icon: BookOpen,
+      },
+      {
+        id: "resume",
+        title: "Resume Readiness",
+        weight: "10% weight",
+        value:
+          resumeDim?.metricType === "measured"
+            ? `${resumeDim.score}%`
+            : resumeUploaded
+              ? "Scan Needed"
+              : "Baseline Pending",
+        detail:
+          resumeDim?.metricType === "measured"
+            ? "ATS scan verified"
+            : resumeUploaded
+              ? "Resume uploaded · run ATS check"
+              : "Upload PDF or DOCX resume",
+        progress: resumeDim?.metricType === "measured" ? resumeDim.score : resumeUploaded ? 45 : 0,
+        measured: resumeDim?.metricType === "measured",
+        source: "resumeanalyses",
+        path: "/resume",
+        icon: FileText,
+      },
+      {
+        id: "interview",
+        title: "Interview Preparation",
+        weight: "20% weight",
+        value: interviewsCount > 0 ? `${intDim?.score ?? 0}%` : "Baseline Pending",
+        detail:
+          interviewsCount > 0
+            ? `${interviewsCount} mock session(s) completed`
+            : "No mock interviews recorded",
+        progress: intDim?.score ?? 0,
+        measured: interviewsCount > 0,
+        source: "interviewsessions",
+        path: "/interview",
+        icon: Bot,
+      },
+    ];
+  }, [
+    readinessReport,
+    globalData,
+    learningDashboard,
+    codingSubmissions.length,
+    resumeDim,
+    resumeUploaded,
+  ]);
+
+  // Personalized Daily Tasks (no fake estimates; completed tasks accurately reflected)
+  const dailyWorkspaceTasks = useMemo(() => {
+    const nextLearningTopic =
+      learningTopics.find((t) => t.status === "in_progress") ||
+      learningTopics.find((t) => t.status === "needs_revision") ||
+      learningTopics.find((t) => t.status !== "completed");
+
+    const triadLearn = dailyPlan?.dailyTriad?.learn;
+    const triadPractise = dailyPlan?.dailyTriad?.practise;
+    const learnedCount = globalData?.learningStats?.completedTopics || 0;
+    const solvedCodingCount = globalData?.codingStats?.problemsSolved || 0;
+    const aptSolvedCount = globalData?.aptitudeStats?.questionsSolved || 0;
+    const interviewsCount = globalData?.recentInterviews?.length || 0;
+    const resumeScore = resumeDim?.score || 0;
+    const resumeMeasured = resumeDim?.metricType === "measured";
+
+    const triadLearnCompleted = Boolean(
+      triadLearn?.topicId &&
+        learningTopics.some((t) => t.topicId === triadLearn.topicId && t.status === "completed")
+    );
+
+    const tasks = [];
+
+    if (assessmentHistory.length === 0 && !hasActivity) {
+      tasks.push({
+        id: "diagnostic",
+        category: "Diagnostic",
+        title: "Complete Placement Diagnostic Baseline",
+        detail: `Establish initial verified proficiency across core CS & DSA for ${targetRole}.`,
+        estimated: dailyPlan?.priorityTask?.estimated || null,
+        completed: false,
+        statusLabel: "Recommended",
+        actionLabel: "Start Diagnostic",
+        path: "/assessment",
+      });
+    }
+
+    tasks.push({
+      id: "learn",
+      category: "Learning",
+      title:
+        !triadLearnCompleted && triadLearn?.title
+          ? triadLearn.title
+          : nextLearningTopic?.title || `Continue ${targetRole} Track`,
+      detail:
+        !triadLearnCompleted && triadLearn?.why
+          ? triadLearn.why
+          : nextLearningTopic
+            ? `${learnedCount} lesson(s) completed so far. Continue with this module next.`
+            : "All listed curriculum modules are marked completed.",
+      estimated: !triadLearnCompleted && triadLearn?.estimatedMinutes ? `${triadLearn.estimatedMinutes} min` : null,
+      completed: Boolean(!nextLearningTopic && learnedCount > 0),
+      statusLabel: !nextLearningTopic && learnedCount > 0 ? "Completed" : nextLearningTopic?.status === "in_progress" ? "In Progress" : "Recommended",
+      actionLabel: nextLearningTopic?.status === "in_progress" ? "Resume Lesson" : "Study Topic",
+      path:
+        !triadLearnCompleted && triadLearn?.route
+          ? triadLearn.route
+          : nextLearningTopic?.topicId
+            ? `/learning/${nextLearningTopic.topicId}`
+            : "/learning",
+    });
+
+    tasks.push({
+      id: "coding",
+      category: "Coding Practice",
+      title:
+        triadPractise?.title ||
+        `Practise DSA Problem (${dailyPlan?.preferredLanguage || "Python"})`,
+      detail:
+        solvedCodingCount > 0
+          ? `${solvedCodingCount} coding challenge(s) accepted. Maintain consistency in target patterns.`
+          : "Solve your first curated coding challenge inside the Arena.",
+      estimated: triadPractise?.estimatedMinutes ? `${triadPractise.estimatedMinutes} min` : null,
+      completed: false,
+      statusLabel: solvedCodingCount > 0 ? "Active" : "Pending",
+      actionLabel: "Open Arena",
+      path: triadPractise?.route || "/arena",
+    });
+
+    tasks.push({
+      id: "aptitude",
+      category: "Aptitude",
+      title: "Practise Quantitative & Logical Reasoning",
+      detail:
+        aptSolvedCount > 0
+          ? `${aptSolvedCount} evaluation(s) completed (${globalData?.aptitudeStats?.accuracy || 0}% avg accuracy).`
+          : "Attempt a quantitative reasoning set for company screening readiness.",
+      estimated: null,
+      completed: aptSolvedCount >= 3,
+      statusLabel: aptSolvedCount >= 3 ? "Completed" : aptSolvedCount > 0 ? "In Progress" : "Pending",
+      actionLabel: "Practise Aptitude",
+      path: "/aptitude",
+    });
+
+    if (!resumeUploaded || !resumeMeasured || resumeScore < 75) {
+      tasks.push({
+        id: "resume",
+        category: "Resume",
+        title: !resumeUploaded
+          ? "Upload Resume for ATS Analysis"
+          : !resumeMeasured
+            ? "Run Resume ATS Scan"
+            : "Improve Resume Highlights",
+        detail: !resumeUploaded
+          ? "Upload a PDF or DOCX resume to evaluate role alignment."
+          : !resumeMeasured
+            ? "Resume uploaded — run the ATS scanner to check extracted skills."
+            : `Latest ATS score: ${resumeScore}%. Review AI suggestions grounded in your actual work.`,
+        estimated: null,
+        completed: false,
+        statusLabel: "Action Needed",
+        actionLabel: !resumeUploaded ? "Upload Resume" : "Open Resume Lab",
+        path: !resumeUploaded ? "/resume" : "/resume?view=improve",
+      });
+    } else {
+      tasks.push({
+        id: "resume",
+        category: "Resume",
+        title: "Resume ATS Benchmark Verified",
+        detail: `Verified ATS compatibility score of ${resumeScore}%.`,
+        estimated: null,
+        completed: true,
+        statusLabel: "Completed",
+        actionLabel: "View Analysis",
+        path: "/resume?view=analysis",
+      });
+    }
+
+    tasks.push({
+      id: "interview",
+      category: "Mock Interview",
+      title:
+        interviewsCount > 0
+          ? `${targetRole} Follow-Up Mock Interview`
+          : `${targetRole} Screening Mock Interview`,
+      detail:
+        interviewsCount > 0
+          ? `${interviewsCount} mock session(s) evaluated.`
+          : "Rehearse technical explanations and get rubric feedback.",
+      estimated: null,
+      completed: false,
+      statusLabel: interviewsCount > 0 ? "Active" : "Optional",
+      actionLabel: "Start Mock",
+      path: "/interview",
+    });
+
+    return tasks;
+  }, [
+    learningTopics,
+    dailyPlan,
+    globalData,
+    targetRole,
+    resumeUploaded,
+    resumeDim,
+    assessmentHistory.length,
+    hasActivity,
+  ]);
+
+  // Self-reported user skills vs evaluated dimensions (never turned into fake percentages)
+  const selfReportedSkills = useMemo(() => {
+    const raw =
+      user?.career?.skills ||
+      user?.placementProfile?.skills ||
+      user?.skills ||
+      user?.resumeData?.skills ||
+      [];
+    if (Array.isArray(raw)) {
+      return raw
+        .map((s) => (typeof s === "object" && s !== null ? s.name || s.skill || "" : String(s)))
+        .filter(Boolean);
+    }
+    if (typeof raw === "string") {
+      return raw
+        .split(",")
+        .map((s) => s.trim())
+        .filter(Boolean);
+    }
+    return [];
+  }, [user]);
+
+  const evaluatedDimensions = useMemo(
+    () => dimensionMeters.filter((d) => d.measured),
+    [dimensionMeters]
+  );
+
+  const unevaluatedDimensions = useMemo(
+    () => dimensionMeters.filter((d) => !d.measured),
+    [dimensionMeters]
+  );
+
+  const strongestSkill = useMemo(() => {
+    if (evaluatedDimensions.length === 0) return null;
+    return [...evaluatedDimensions].sort((a, b) => b.progress - a.progress)[0];
+  }, [evaluatedDimensions]);
+
+  const weakestSkill = useMemo(() => {
+    if (evaluatedDimensions.length === 0) return null;
+    const sorted = [...evaluatedDimensions].sort((a, b) => a.progress - b.progress);
+    return sorted[0];
+  }, [evaluatedDimensions]);
+
+  const progressChartData = useMemo(() => {
+    const combined = [];
+    const interviews = globalData?.recentInterviews || [];
+    interviews
+      .slice()
+      .reverse()
+      .forEach((s, idx) => {
+        if ((s.overallScore || 0) > 0) {
+          combined.push({
+            label: `Mock ${idx + 1}`,
+            score: s.overallScore,
+          });
+        }
+      });
+    assessmentHistory
+      .slice()
+      .reverse()
+      .forEach((a, idx) => {
+        const sc = Math.round(a.score ?? a.overallScore ?? a.accuracy ?? 0);
+        combined.push({
+          label: `Test ${idx + 1}`,
+          score: sc,
+        });
+      });
+    return combined;
+  }, [globalData?.recentInterviews, assessmentHistory]);
+
+  if (loading && !globalData) {
+    return (
+      <div className="space-y-6 animate-pulse select-none" aria-busy="true" aria-label="Loading dashboard">
+        <div className="rounded-2xl border border-border bg-surface p-6 flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="space-y-2">
+            <Skeleton variant="title" className="w-64 h-8" />
+            <Skeleton variant="text" className="w-80 h-4" />
+          </div>
+          <Skeleton variant="button" className="w-40 h-10" />
+        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          <div className="lg:col-span-4 rounded-2xl border border-border bg-surface p-6 h-56" />
+          <div className="lg:col-span-8 rounded-2xl border border-border bg-surface p-6 h-56" />
+        </div>
+      </div>
+    );
+  }
+
+  if (error && !globalData) {
+    return (
+      <div className="py-12">
         <ErrorState
-          title="Unable to load dashboard"
+          title="Placement Command Center Unavailable"
           description={error}
-          onRetry={fetchHistory}
-          className="max-w-md w-full"
+          onRetry={() => fetchDashboardData(true)}
         />
       </div>
     );
   }
 
-  if (loading) {
-    return (
-      <div className="min-h-[60vh] flex flex-col items-center justify-center space-y-3">
-        <div className="w-10 h-10 rounded-xl bg-primary-500/10 border border-primary-500/30 flex items-center justify-center text-primary-400">
-          <Sparkles className="w-5 h-5 animate-pulse" />
-        </div>
-        <p className="text-xs font-mono text-text-muted">Loading your preparation dashboard...</p>
-      </div>
-    );
-  }
-
-  // Onboarding Screen for first-time incomplete profile
-  if (isProfileIncomplete && !showBaselinePrompt) {
-    const rolesList = [
-      "Software Engineer",
-      "Full Stack Developer",
-      "AI / ML Engineer",
-      "Data Scientist",
-      "Backend Engineer",
-      "Frontend Developer"
-    ];
-
-    const companiesList = [
-      "Google", "Amazon", "Microsoft", "Meta",
-      "TCS", "Infosys", "Wipro", "Accenture",
-      "Cognizant", "Flipkart"
-    ];
-
-    const levelsList = [
-      { id: "Beginner", label: "Fresher / Beginner", desc: "Foundations, arrays, basic aptitude & core patterns" },
-      { id: "Intermediate", label: "Intermediate", desc: "Trees, graphs, DP, recursion & medium problems" },
-      { id: "Advanced", label: "Advanced / Product Track", desc: "Complex DSA, hard algorithms & scalable system design" }
-    ];
-
-    const languagesList = [
-      { id: "Python", label: "Python", icon: "🐍" },
-      { id: "Java", label: "Java", icon: "☕" },
-      { id: "C++", label: "C++", icon: "⚡" },
-      { id: "JavaScript", label: "JavaScript", icon: "🌐" }
-    ];
-
-    const studyGoalsList = [
-      { hours: 0.5, label: "30 Mins / day", desc: "Steady & consistent daily progress" },
-      { hours: 1, label: "1 Hour / day", desc: "Recommended for standard placement prep" },
-      { hours: 2, label: "2 Hours / day", desc: "Intensive sprint for upcoming drives" }
-    ];
-
-    const focusAreasList = [
-      { id: "Coding", label: "Coding & DSA", icon: Code2 },
-      { id: "Aptitude", label: "Aptitude & Reasoning", icon: Target },
-      { id: "CS Fundamentals", label: "CS Fundamentals (OS/DBMS/CN)", icon: Layers },
-      { id: "Interview", label: "Technical Mock Interviews", icon: Bot },
-      { id: "Resume", label: "Resume & Placement Review", icon: FileText }
-    ];
-
-    return (
-      <div className="max-w-2xl mx-auto py-10 px-4 sm:px-6">
-        <div className="rounded-3xl border border-border/80 bg-surface/90 backdrop-blur-xl p-6 sm:p-8 text-left space-y-6 shadow-2xl relative overflow-hidden">
-          {/* Ambient Glow */}
-          <div className="absolute -top-20 -right-20 w-64 h-64 bg-primary-500/10 rounded-full blur-3xl pointer-events-none" />
-          <div className="absolute -bottom-20 -left-20 w-64 h-64 bg-cyan-500/10 rounded-full blur-3xl pointer-events-none" />
-
-          {/* Wizard Header */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/70 pb-4">
-            <div>
-              <div className="flex items-center gap-2 text-primary-400 text-xs font-mono font-bold uppercase tracking-wider">
-                <Sparkles className="w-3.5 h-3.5" />
-                <span>InterviewPilot AI Setup</span>
-              </div>
-              <h2 className="text-lg sm:text-xl font-extrabold text-text-primary mt-1">
-                Personalize Your Placement Trajectory
-              </h2>
-            </div>
-            {/* Step Indicators */}
-            <div className="flex items-center gap-1.5 self-start sm:self-auto font-mono text-xs">
-              {[1, 2, 3].map((s) => (
-                <div
-                  key={s}
-                  className={`w-7 h-7 rounded-lg flex items-center justify-center font-bold transition-all ${
-                    onboardStep === s
-                      ? "bg-primary-600 text-white shadow-md shadow-primary-600/30"
-                      : onboardStep > s
-                      ? "bg-primary-500/20 text-primary-300 border border-primary-500/30"
-                      : "bg-surface-2 text-text-muted border border-border"
-                  }`}
-                >
-                  {onboardStep > s ? <Check className="w-3.5 h-3.5" /> : s}
-                </div>
-              ))}
-            </div>
-          </div>
-
-          {/* STEP 1: Track & Companies */}
-          {onboardStep === 1 && (
-            <div className="space-y-6">
-              <div>
-                <label className="block text-xs font-mono uppercase tracking-wider text-text-muted mb-2 font-bold">
-                  1. Target Placement Role
-                </label>
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                  {rolesList.map((r) => (
-                    <button
-                      key={r}
-                      type="button"
-                      onClick={() => setSelectedRole(r)}
-                      className={`p-3 rounded-xl border text-left text-xs font-semibold transition-all cursor-pointer ${
-                        selectedRole === r
-                          ? "border-primary-500 bg-primary-500/15 text-primary-300 shadow-sm ring-1 ring-primary-500/40"
-                          : "border-border bg-surface-2 hover:border-border-strong text-text-secondary"
-                      }`}
-                    >
-                      {r}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <div className="flex items-center justify-between mb-2">
-                  <label className="block text-xs font-mono uppercase tracking-wider text-text-muted font-bold">
-                    2. Target Companies (Select at least one)
-                  </label>
-                  <span className="text-[11px] font-mono text-text-muted">
-                    {selectedCompanies.length} selected
-                  </span>
-                </div>
-                <div className="flex flex-wrap gap-2">
-                  {companiesList.map((comp) => {
-                    const isSelected = selectedCompanies.includes(comp);
-                    return (
-                      <button
-                        key={comp}
-                        type="button"
-                        onClick={() => toggleCompany(comp)}
-                        className={`px-3 py-1.5 rounded-lg border text-xs font-medium transition-all flex items-center gap-1.5 cursor-pointer ${
-                          isSelected
-                            ? "border-cyan-500/50 bg-cyan-500/15 text-cyan-300 font-semibold shadow-sm"
-                            : "border-border bg-surface-2 text-text-secondary hover:border-border-strong"
-                        }`}
-                      >
-                        {isSelected && <Check className="w-3 h-3 text-cyan-400" />}
-                        <span>{comp}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="pt-2 flex justify-end">
-                <button
-                  type="button"
-                  onClick={() => setOnboardStep(2)}
-                  className="px-5 py-2.5 bg-primary-600 hover:bg-primary-500 text-white rounded-xl font-bold text-xs flex items-center gap-1.5 transition-all shadow-md shadow-primary-600/20 cursor-pointer"
-                >
-                  <span>Continue to Level & Language</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* STEP 2: Level & Coding Stack */}
-          {onboardStep === 2 && (
-            <div className="space-y-6">
-              <div>
-                <label className="block text-xs font-mono uppercase tracking-wider text-text-muted mb-2 font-bold">
-                  1. Preparation Experience Level
-                </label>
-                <div className="space-y-2.5">
-                  {levelsList.map((lvl) => (
-                    <button
-                      key={lvl.id}
-                      type="button"
-                      onClick={() => setPrepLevel(lvl.id)}
-                      className={`w-full p-3.5 rounded-xl border text-left transition-all cursor-pointer flex items-center justify-between ${
-                        prepLevel === lvl.id
-                          ? "border-primary-500 bg-primary-500/15 text-primary-300 shadow-sm ring-1 ring-primary-500/40"
-                          : "border-border bg-surface-2 hover:border-border-strong text-text-secondary"
-                      }`}
-                    >
-                      <div>
-                        <div className="text-xs font-bold text-text-primary">{lvl.label}</div>
-                        <div className="text-[11px] text-text-secondary mt-0.5">{lvl.desc}</div>
-                      </div>
-                      {prepLevel === lvl.id && <Check className="w-4 h-4 text-primary-400 shrink-0" />}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-mono uppercase tracking-wider text-text-muted mb-2 font-bold">
-                  2. Primary Coding Language
-                </label>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
-                  {languagesList.map((lang) => (
-                    <button
-                      key={lang.id}
-                      type="button"
-                      onClick={() => setSelectedLang(lang.id)}
-                      className={`p-3 rounded-xl border text-center transition-all cursor-pointer ${
-                        selectedLang === lang.id
-                          ? "border-primary-500 bg-primary-500/15 text-primary-300 shadow-sm ring-1 ring-primary-500/40"
-                          : "border-border bg-surface-2 hover:border-border-strong text-text-secondary"
-                      }`}
-                    >
-                      <div className="text-lg mb-1">{lang.icon}</div>
-                      <div className="text-xs font-bold">{lang.label}</div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div className="pt-2 flex justify-between items-center">
-                <button
-                  type="button"
-                  onClick={() => setOnboardStep(1)}
-                  className="px-4 py-2 border border-border rounded-xl text-xs text-text-secondary hover:bg-surface-hover cursor-pointer"
-                >
-                  Back
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setOnboardStep(3)}
-                  className="px-5 py-2.5 bg-primary-600 hover:bg-primary-500 text-white rounded-xl font-bold text-xs flex items-center gap-1.5 transition-all shadow-md shadow-primary-600/20 cursor-pointer"
-                >
-                  <span>Continue to Daily Goal</span>
-                  <ArrowRight className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-          )}
-
-          {/* STEP 3: Daily Target & First Focus */}
-          {onboardStep === 3 && (
-            <div className="space-y-6">
-              <div>
-                <label className="block text-xs font-mono uppercase tracking-wider text-text-muted mb-2 font-bold">
-                  1. Daily Study Commitment
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-                  {studyGoalsList.map((g) => (
-                    <button
-                      key={g.hours}
-                      type="button"
-                      onClick={() => setSelectedHours(g.hours)}
-                      className={`p-3 rounded-xl border text-left transition-all cursor-pointer ${
-                        selectedHours === g.hours
-                          ? "border-primary-500 bg-primary-500/15 text-primary-300 shadow-sm ring-1 ring-primary-500/40"
-                          : "border-border bg-surface-2 hover:border-border-strong text-text-secondary"
-                      }`}
-                    >
-                      <div className="flex items-center gap-1.5 text-xs font-bold text-text-primary">
-                        <Clock className="w-3.5 h-3.5 text-primary-400" />
-                        <span>{g.label}</span>
-                      </div>
-                      <div className="text-[11px] text-text-secondary mt-1">{g.desc}</div>
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <label className="block text-xs font-mono uppercase tracking-wider text-text-muted mb-2 font-bold">
-                  2. Priority Focus to Start
-                </label>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                  {focusAreasList.map((area) => {
-                    const AreaIcon = area.icon;
-                    return (
-                      <button
-                        key={area.id}
-                        type="button"
-                        onClick={() => setImproveFirst(area.id)}
-                        className={`p-3 rounded-xl border text-left transition-all flex items-center gap-2.5 cursor-pointer ${
-                          improveFirst === area.id
-                            ? "border-primary-500 bg-primary-500/15 text-primary-300 shadow-sm ring-1 ring-primary-500/40"
-                            : "border-border bg-surface-2 hover:border-border-strong text-text-secondary"
-                        }`}
-                      >
-                        <AreaIcon className={`w-4 h-4 ${improveFirst === area.id ? "text-primary-400" : "text-text-muted"}`} />
-                        <span className="text-xs font-semibold text-text-primary">{area.label}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="pt-2 flex justify-between items-center">
-                <button
-                  type="button"
-                  onClick={() => setOnboardStep(2)}
-                  className="px-4 py-2 border border-border rounded-xl text-xs text-text-secondary hover:bg-surface-hover cursor-pointer"
-                >
-                  Back
-                </button>
-                <button
-                  type="button"
-                  onClick={handleOnboardingSubmit}
-                  disabled={isOnboardingSaving}
-                  className="px-6 py-2.5 bg-gradient-to-r from-primary-600 to-cyan-600 hover:from-primary-500 hover:to-cyan-500 text-white rounded-xl font-bold text-xs flex items-center gap-2 transition-all shadow-lg shadow-primary-600/25 cursor-pointer disabled:opacity-50"
-                >
-                  {isOnboardingSaving ? (
-                    <>
-                      <RefreshCw className="w-3.5 h-3.5 animate-spin" />
-                      <span>Calibrating Workspace...</span>
-                    </>
-                  ) : (
-                    <>
-                      <span>Launch Placement Workspace</span>
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </>
-                  )}
-                </button>
-              </div>
-            </div>
-          )}
-
-        </div>
-      </div>
-    );
-  }
+  const nextLearningToResume =
+    globalData?.learningStats?.lastVisitedLearning ||
+    learningTopics.find((t) => t.status === "in_progress") ||
+    learningTopics.find((t) => t.status !== "completed");
 
   return (
-    <div className="space-y-8 animate-fade-in pb-16 text-left max-w-6xl mx-auto">
-      
-      {/* ── OPTIONAL BASELINE ASSESSMENT DIALOG (Requirement 3) ── */}
-      {showBaselinePrompt && (
-        <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex items-center justify-center p-4">
-          <div className="max-w-lg w-full rounded-3xl border border-primary-500/40 bg-surface p-6 sm:p-8 text-left space-y-5 shadow-2xl relative overflow-hidden">
-            <div className="flex items-center gap-3">
-              <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 shrink-0">
-                <CheckCircle2 className="w-6 h-6" />
-              </div>
-              <div>
-                <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-emerald-400 block">
-                  Setup Complete
-                </span>
-                <h2 className="text-lg sm:text-xl font-extrabold text-text-primary">
-                  Your profile is ready.
-                </h2>
-              </div>
-            </div>
-
-            <div className="space-y-2.5">
-              <p className="text-xs sm:text-sm text-text-secondary leading-relaxed">
-                Take a quick assessment to personalize your preparation.
-              </p>
-              <div className="p-3.5 rounded-xl bg-surface-2 border border-border/70 text-xs space-y-2">
-                <div className="flex items-center justify-between font-mono">
-                  <span className="text-text-muted">Estimated time:</span>
-                  <span className="text-primary-400 font-bold">10 – 15 minutes</span>
-                </div>
-                <div className="flex items-center justify-between font-mono">
-                  <span className="text-text-muted">Skills measured:</span>
-                  <span className="text-text-primary">Aptitude, DSA, CS Core, Programming</span>
-                </div>
-                <div className="flex items-center justify-between font-mono">
-                  <span className="text-text-muted">Target role:</span>
-                  <span className="text-text-primary">{selectedRole}</span>
-                </div>
-              </div>
-            </div>
-
-            <div className="flex flex-col sm:flex-row items-center gap-3 pt-1">
-              <button
-                type="button"
-                onClick={handleStartBaselineAssessment}
-                disabled={isStartingAssessment}
-                className="w-full sm:flex-1 py-3 px-5 bg-gradient-to-r from-primary-600 to-cyan-600 hover:from-primary-500 hover:to-cyan-500 text-white font-bold text-xs rounded-xl shadow-lg shadow-primary-600/25 flex items-center justify-center gap-2 cursor-pointer transition-all disabled:opacity-50"
-              >
-                {isStartingAssessment ? (
-                  <>
-                    <RefreshCw className="w-4 h-4 animate-spin" />
-                    <span>Preparing Diagnostic...</span>
-                  </>
-                ) : (
-                  <>
-                    <span>Start Assessment</span>
-                    <ArrowRight className="w-4 h-4" />
-                  </>
-                )}
-              </button>
-              <button
-                type="button"
-                onClick={() => setShowBaselinePrompt(false)}
-                className="w-full sm:w-auto py-3 px-5 border border-border hover:bg-surface-2 text-text-secondary hover:text-text-primary font-semibold text-xs rounded-xl cursor-pointer transition-colors"
-              >
-                Skip for Now
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* ── 1. GREETING & WHAT MATTERS TODAY (RETURNING STUDENT SUMMARY) ── */}
-      <div className="relative overflow-hidden rounded-2xl border border-border bg-surface p-5 sm:p-6 shadow-sm space-y-4">
-        {/* Ambient Subtle Radial Glow (Non-obstructive) */}
-        <div className="absolute -top-24 -right-24 w-80 h-80 bg-gradient-to-br from-primary-500/10 via-cyan-500/10 to-transparent rounded-full blur-3xl pointer-events-none" />
-
-        <div className="relative z-10 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/60 pb-4">
-          <div className="space-y-1">
-            <h1 className="text-xl sm:text-2xl font-extrabold text-text-primary tracking-tight">
-              {returnSummary?.greeting || `${new Date().getHours() < 12 ? "Good morning" : new Date().getHours() < 17 ? "Good afternoon" : "Good evening"}, ${user?.name ? user.name.split(" ")[0] : "Candidate"} 👋`}
-            </h1>
-            <p className="text-xs text-text-secondary font-medium">
-              {returnSummary?.headline || "Here's what matters today."}
-            </p>
-          </div>
-
-          <div className="flex items-center gap-3">
-            {/* Floating Live AI Engine Badge (Smooth Framer Animation) */}
-            <motion.div
-              animate={{ y: [0, -3, 0] }}
-              transition={{ repeat: Infinity, duration: 4, ease: "easeInOut" }}
-              className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-full bg-surface-2/90 border border-primary-500/25 backdrop-blur-md shadow-sm text-[11px] font-mono text-primary-300"
-            >
-              <span className="relative flex h-2 w-2">
-                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary-400 opacity-75"></span>
-                <span className="relative inline-flex rounded-full h-2 w-2 bg-primary-500"></span>
+    <div className="space-y-8 pb-12">
+      {/* ======================================================== */}
+      {/* SECTION 1: Compact Personalized Welcome Header           */}
+      {/* ======================================================== */}
+      <section aria-labelledby="overview-heading">
+        <div className="rounded-2xl border border-border bg-surface p-6 shadow-xs flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+          <div className="space-y-2.5 max-w-2xl">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-primary-600/12 text-primary-700 dark:text-primary-300 border border-primary-500/25">
+                Stage {currentStageInfo.step} · {currentStageInfo.label}
               </span>
-              <span>AI Engine Active</span>
-            </motion.div>
-
-            <div 
-              onClick={() => setIsReportOpen(true)}
-              className="flex items-center gap-3 bg-surface-2 hover:bg-surface-hover border border-border rounded-xl px-4 py-2 shadow-sm self-start sm:self-auto transition-all cursor-pointer group"
-              title="Click to view full Readiness Report"
-            >
-              <div>
-                <span className="text-[10px] font-mono uppercase font-bold text-text-muted block">Readiness</span>
-                <span className="text-xl font-extrabold font-mono text-primary-400">
-                  {hasEvaluatedScore ? `${readinessScore}%` : "0%"}
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-surface-2 text-text-secondary border border-border">
+                <Target className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
+                <span>{targetRole}</span>
+              </span>
+              {(globalData?.profile?.streak || 0) > 0 && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-medium bg-surface-2 text-text-secondary border border-border">
+                  <Flame className="w-3.5 h-3.5 text-amber-500" />
+                  <span>{globalData.profile.streak}-day streak</span>
                 </span>
-              </div>
-              <div className="w-9 h-9 rounded-lg border border-primary-500/30 flex items-center justify-center bg-primary-500/10 text-primary-400 font-mono text-xs font-bold group-hover:scale-105 transition-transform">
-                {hasEvaluatedScore ? `${readinessScore}%` : "—"}
-              </div>
+              )}
             </div>
-          </div>
-        </div>
 
-        {/* 3 Compact What-Matters Items */}
-        <div className="relative z-10 grid grid-cols-1 md:grid-cols-3 gap-3">
-          {(returnSummary?.items || [
-            { id: "priority", label: "Today's Priority", text: priorityTask.action },
-            { id: "progress", label: "Progress", text: hasEvaluatedScore ? `Placement readiness score is calibrated at ${readinessScore}%.` : "Diagnostic baseline recommended to calibrate trajectory." },
-            { id: "focus", label: "Focus Area", text: primaryWeakness ? `${primaryWeakness.topic} remains your primary focus area.` : `Focus on ${targetRole} foundations.` }
-          ]).map((item, idx) => (
-            <div
-              key={item.id || idx}
-              className="p-3.5 rounded-xl bg-surface-2/60 border border-border/70 space-y-1"
+            <h1
+              id="overview-heading"
+              className="text-2xl sm:text-3xl font-extrabold tracking-tight text-text-primary font-display"
             >
-              <div className="flex items-center gap-1.5 text-primary-400 text-xs font-bold font-mono">
-                {idx === 0 && <Target className="w-3.5 h-3.5 text-primary-400" />}
-                {idx === 1 && <TrendingUp className="w-3.5 h-3.5 text-cyan-400" />}
-                {idx === 2 && <AlertCircle className="w-3.5 h-3.5 text-amber-400" />}
-                <span className="uppercase tracking-wider text-[11px]">{item.label}</span>
+              {greeting}
+            </h1>
+
+            <p className="text-sm text-text-secondary leading-relaxed">
+              {hasActivity
+                ? `Focused on ${currentStageInfo.label.toLowerCase()} for ${targetRole}. Overall readiness is currently ${readinessScore}%.`
+                : `Welcome to InterviewPilot AI. Complete your initial diagnostic for ${targetRole} to unlock verified skill tracking.`}
+            </p>
+
+            {previousActivity && (
+              <div className="pt-0.5 flex flex-wrap items-center gap-2 text-xs text-text-secondary">
+                <History className="w-3.5 h-3.5 text-primary-500 shrink-0" />
+                <span className="truncate max-w-md">{previousActivity.label}</span>
+                <Link
+                  to={previousActivity.path}
+                  className="font-semibold text-primary-600 dark:text-primary-400 hover:underline inline-flex items-center gap-1 shrink-0"
+                >
+                  <span>Resume</span>
+                  <ArrowRight className="w-3 h-3" />
+                </Link>
               </div>
-              <p className="text-xs text-text-secondary leading-snug">
-                {item.text}
-              </p>
-            </div>
-          ))}
-        </div>
-
-        {/* Quick Action Bar */}
-        <div className="pt-1 flex items-center justify-between">
-          <span className="text-xs text-text-muted hidden sm:inline">
-            Target Track: <strong className="text-text-primary">{targetRole}</strong>
-          </span>
-          <button
-            type="button"
-            onClick={() => navigate(returnSummary?.actionRoute || priorityTask.path || "/arena")}
-            className="px-4 py-2 rounded-xl bg-primary-600 hover:bg-primary-500 text-white text-xs font-bold flex items-center gap-1.5 transition-all shadow-md shadow-primary-600/20 cursor-pointer"
-          >
-            <span>{returnSummary?.actionLabel || "Start Today's Plan"}</span>
-            <ArrowRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-      </div>
-
-      {/* ── WHILE YOU WERE AWAY (Conditional, only shown when meaningful new info exists) ── */}
-      {returnSummary?.whileYouWereAway?.show && returnSummary.whileYouWereAway.bulletPoints?.length > 0 && (
-        <div className="p-5 rounded-2xl border border-cyan-500/30 bg-gradient-to-r from-cyan-950/20 via-surface to-surface space-y-3">
-          <div className="flex items-center gap-2 text-cyan-400 text-xs font-mono font-bold uppercase tracking-wider">
-            <Sparkles className="w-4 h-4" />
-            <span>{returnSummary.whileYouWereAway.title || "WHILE YOU WERE AWAY"}</span>
+            )}
           </div>
-          <ul className="space-y-1.5 text-xs text-text-secondary">
-            {returnSummary.whileYouWereAway.bulletPoints.map((pt, i) => (
-              <li key={i} className="flex items-start gap-2">
-                <span className="text-cyan-400 mt-0.5">•</span>
-                <span>{pt}</span>
-              </li>
-            ))}
-          </ul>
-          <div className="pt-1">
-            <button
-              type="button"
-              onClick={() => navigate(returnSummary.whileYouWereAway.actionRoute || "/dashboard")}
-              className="px-3.5 py-1.5 rounded-lg bg-cyan-500/15 hover:bg-cyan-500/25 border border-cyan-500/30 text-cyan-300 text-xs font-bold flex items-center gap-1.5 transition-colors cursor-pointer"
+
+          {/* 1 Dominant Primary CTA + Max 2 Secondary Actions (Never Truncated) */}
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => navigate("/learning")}
+              leftIcon={<BookOpen className="w-4 h-4" />}
             >
-              <span>{returnSummary.whileYouWereAway.actionLabel || "Continue Preparation"}</span>
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
+              Continue Learning
+            </Button>
+
+            {assessmentHistory.length === 0 && nextBestAction.path !== "/assessment" ? (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => navigate("/assessment")}
+                leftIcon={<ClipboardCheck className="w-4 h-4" />}
+              >
+                Diagnostic
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => fetchDashboardData(true)}
+                isLoading={refreshing}
+                aria-label="Refresh placement telemetry"
+                leftIcon={<RefreshCw className={cn("w-3.5 h-3.5", refreshing && "animate-spin")} />}
+              >
+                Refresh
+              </Button>
+            )}
+
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => navigate(nextBestAction.path)}
+              rightIcon={<ArrowRight className="w-4 h-4" />}
+            >
+              {nextBestAction.action}
+            </Button>
           </div>
         </div>
-      )}
+      </section>
 
-      {/* ── 2. DOMINANT SECTION: TODAY'S PLAN (PHASE 1) ── */}
-      <div className="rounded-2xl border border-primary-500/30 bg-gradient-to-br from-[#0F1629] via-[#0D1224] to-[#070914] p-6 sm:p-8 shadow-xl relative overflow-hidden space-y-6">
-        
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border/40 pb-4">
+      {/* ======================================================== */}
+      {/* SECTION 2: Placement Readiness Overview (Focal + 5-Grid) */}
+      {/* ======================================================== */}
+      <section aria-label="Placement Readiness Overview" className="space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-2">
           <div>
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-primary-500/15 border border-primary-500/30 font-mono text-[10px] font-bold text-primary-300 uppercase tracking-wider mb-1">
-              <Sparkles className="w-3 h-3 text-cyan-400" />
-              <span>Today's Priority Focus</span>
-            </span>
-            <h2 className="text-xl sm:text-2xl font-extrabold text-text-primary tracking-tight">
-              TODAY'S PLAN
+            <h2 className="text-lg sm:text-xl font-bold font-display text-text-primary">
+              Placement Readiness Overview
             </h2>
+            <p className="text-xs text-text-secondary">
+              Composite score calculated transparently from verified database records.
+            </p>
           </div>
           <button
             type="button"
             onClick={() => setIsReportOpen(true)}
-            className="text-xs font-mono text-primary-400 hover:text-primary-300 flex items-center gap-1 cursor-pointer"
+            className="text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline inline-flex items-center gap-1 cursor-pointer"
           >
-            <span>View Full Report</span>
+            <span>Inspect Calculation Formula</span>
             <ChevronRight className="w-3.5 h-3.5" />
           </button>
         </div>
 
-        {/* Highest Priority Task Card */}
-        <div className="p-5 rounded-xl border border-primary-500/30 bg-surface/90 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-            <div>
-              <span className="text-[10px] font-mono uppercase font-bold text-primary-400 tracking-wider">
-                HIGHEST-PRIORITY ACTION • {priorityTask.domain}
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5" data-testid="readiness-overview-grid">
+          {/* Left Panel (3 cols): Focal Overall Readiness Ring */}
+          <Card className="lg:col-span-3 border border-border bg-surface p-5 flex flex-col justify-between gap-4 shadow-xs">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold uppercase tracking-wide text-text-muted">
+                Overall Readiness
               </span>
-              <h3 className="text-lg sm:text-xl font-bold text-text-primary mt-0.5">
-                {priorityTask.title}
-              </h3>
+              <Badge variant={hasActivity ? "primary" : "secondary"} pill={true}>
+                {hasActivity ? readinessStatus : "Pending"}
+              </Badge>
             </div>
-            <span className="text-xs font-mono text-text-muted bg-surface-2 px-3 py-1 rounded-lg border border-border self-start sm:self-auto">
-              Estimated: {priorityTask.estimated}
-            </span>
-          </div>
 
-          <div className="p-3.5 rounded-lg bg-bg-base/60 border border-border/60 space-y-1">
-            <span className="text-[10px] font-mono uppercase text-text-muted font-bold block">Why this task was selected:</span>
-            <p className="text-xs text-text-secondary leading-relaxed font-medium">
-              {priorityTask.why}
-            </p>
-          </div>
+            <ReadinessRing
+              score={readinessScore}
+              hasActivity={hasActivity}
+              status={readinessStatus}
+            />
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pt-1">
-            <div className="text-xs text-text-secondary">
-              Action: <span className="text-text-primary font-bold">{priorityTask.action}</span>
-            </div>
-            <button
-              type="button"
-              onClick={() => navigate(priorityTask.path)}
-              className="px-8 py-3 bg-gradient-to-r from-primary-600 via-primary-500 to-indigo-600 hover:from-primary-500 hover:to-indigo-500 text-white rounded-xl font-bold text-xs shadow-lg shadow-primary-500/25 inline-flex items-center justify-center gap-2 transition-transform hover:-translate-y-0.5 cursor-pointer"
-            >
-              <span>START PRACTICE</span>
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          </div>
-        </div>
-
-        {/* Compact Daily Sequence */}
-        <div className="space-y-2.5 pt-2">
-          <span className="text-xs font-mono font-bold text-text-muted uppercase tracking-wider block">
-            Recommended Daily Sequence
-          </span>
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-            {sequence.map((item) => (
-              <div
-                key={item.step}
-                onClick={() => navigate(item.path)}
-                className="p-3 rounded-xl border border-border/70 bg-surface/60 hover:bg-surface hover:border-primary-500/30 transition-all cursor-pointer flex items-center justify-between group"
-              >
-                <div>
-                  <div className="flex items-center gap-1.5 text-xs font-bold text-text-primary">
-                    <span className="font-mono text-primary-400">{item.step}.</span>
-                    <span>{item.name}</span>
-                  </div>
-                  <span className="text-[11px] text-text-secondary line-clamp-1 mt-0.5">{item.task}</span>
-                </div>
-                <ArrowRight className="w-3.5 h-3.5 text-text-muted group-hover:text-primary-400 group-hover:translate-x-0.5 transition-all" />
-              </div>
-            ))}
-          </div>
-        </div>
-
-      </div>
-
-      {/* ── 3. WEAKNESS RECOVERY ENGINE & ADAPTIVE DIFFICULTY (PHASE 2 & 3) ── */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        
-        {/* Left (8 cols): Weakness Recovery Roadmap */}
-        <div className="lg:col-span-8 rounded-2xl border border-border bg-surface p-6 space-y-4 shadow-sm">
-          <div className="flex items-center justify-between border-b border-border pb-3">
-            <div>
-              <span className="text-[10px] font-mono uppercase font-bold text-amber-400 tracking-wider">
-                WEAKNESS RECOVERY ENGINE
-              </span>
-              <h3 className="text-base font-bold text-text-primary font-display mt-0.5">
-                {primaryWeakness ? `${primaryWeakness.topic} Recovery Roadmap` : "Skill Mastery Diagnostics"}
-              </h3>
-            </div>
-            {primaryWeakness && (
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-mono font-bold text-amber-400 bg-amber-500/10 px-2.5 py-1 rounded-lg border border-amber-500/20">
-                  Accuracy: {primaryWeakness.accuracy}% ({primaryWeakness.attempts} attempts)
-                </span>
-              </div>
-            )}
-          </div>
-
-          {primaryWeakness ? (
-            <div className="space-y-2 font-mono text-xs">
-              {recoveryPlan.slice(0, 4).map((day) => (
-                <div key={day.day} className="flex justify-between items-center p-2.5 rounded-lg bg-bg-base/40 border border-border/60">
-                  <div className="flex items-center gap-2.5">
-                    <span className="w-5 h-5 rounded-full bg-primary-500/15 text-primary-400 flex items-center justify-center text-[10px] font-bold">
-                      {day.day}
-                    </span>
-                    <span className="text-text-primary font-medium">{day.title}</span>
-                  </div>
-                  <span className="text-[10px] text-text-muted">{day.duration}</span>
-                </div>
-              ))}
-            </div>
-          ) : (
-            <div className="py-6 px-4 rounded-xl bg-surface-2/60 border border-dashed border-border/80 flex flex-col items-center text-center space-y-2">
-              <ShieldCheck className="w-8 h-8 text-primary-400" />
-              <h4 className="text-sm font-bold text-text-primary">No Critical Weakness Detected</h4>
-              <p className="text-xs text-text-secondary max-w-md">
-                Your performance has not recorded recurring errors. Complete practice challenges or mock interviews to calibrate targeted recovery modules.
+            <div className="space-y-2.5 pt-3 border-t border-border/70">
+              <p className="text-xs text-text-secondary leading-relaxed line-clamp-2">
+                {readinessReport?.mainBlocker ||
+                  "Complete a diagnostic quiz or coding problem to calibrate score."}
               </p>
-            </div>
-          )}
-
-          <div className="pt-2 flex justify-between items-center">
-            <span className="text-xs text-text-secondary">
-              {primaryWeakness ? "Structured recovery roadmap active." : "Calibration based on verified test attempts."}
-            </span>
-            <button
-              type="button"
-              onClick={() => navigate(weaknessData?.practiceRoute || (primaryWeakness ? "/arena" : "/assessment"))}
-              className="px-5 py-2 bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-300 rounded-xl font-bold text-xs cursor-pointer transition-colors"
-            >
-              {primaryWeakness ? "PRACTICE NOW" : "DIAGNOSTIC TEST"}
-            </button>
-          </div>
-        </div>
-
-        {/* Right (4 cols): Adaptive Difficulty Engine */}
-        <div className="lg:col-span-4 rounded-2xl border border-border bg-surface p-6 flex flex-col justify-between space-y-4 shadow-sm">
-          <div className="space-y-2">
-            <div className="flex items-center gap-2">
-              <Zap className="w-4 h-4 text-cyan-400" />
-              <span className="text-[10px] font-mono uppercase font-bold text-cyan-400 tracking-wider">
-                ADAPTIVE DIFFICULTY
-              </span>
-            </div>
-            <h4 className="text-sm font-bold text-text-primary font-display">
-              Recommended: {adaptiveData?.recommendedDifficulty || "Medium"}
-            </h4>
-            <p className="text-xs text-text-secondary leading-relaxed">
-              {adaptiveData?.explanation || "Difficulty calibrated based on recent pass rates and problem solving speed."}
-            </p>
-          </div>
-
-          <div className="space-y-2 pt-2 border-t border-border/60 font-mono text-xs">
-            {["Easy", "Medium", "Hard"].map((tier) => {
-              const info = adaptiveData?.tiers?.[tier] || { attempts: 0, accuracy: 0 };
-              return (
-                <div key={tier} className="flex justify-between items-center text-[11px]">
-                  <span className="text-text-secondary">{tier}</span>
-                  <span className="text-text-primary font-bold">{info.accuracy}% ({info.attempts} tries)</span>
-                </div>
-              );
-            })}
-          </div>
-        </div>
-
-      </div>
-
-      {/* ── 3.5 COMPACT RECENT MISTAKES STRIP (SECTION 9) ── */}
-      <div className="rounded-2xl border border-border/80 bg-surface p-5 shadow-sm space-y-3">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <BookmarkCheck className="w-4 h-4 text-primary-400" />
-            <h3 className="text-xs font-mono font-bold uppercase tracking-wider text-text-primary">
-              RECENT MISTAKES
-            </h3>
-            {mistakeStats?.unresolvedCount > 0 && (
-              <span className="px-2 py-0.5 rounded-full bg-amber-500/10 border border-amber-500/20 text-amber-400 font-mono text-[10px] font-bold">
-                {mistakeStats.unresolvedCount} Unresolved
-              </span>
-            )}
-          </div>
-          <button
-            type="button"
-            onClick={() => navigate("/mistakes")}
-            className="text-xs font-mono text-primary-400 hover:text-primary-300 font-bold flex items-center gap-1 cursor-pointer"
-          >
-            <span>VIEW MISTAKE BOOK</span>
-            <ChevronRight className="w-3.5 h-3.5" />
-          </button>
-        </div>
-
-        {recentMistakes.length > 0 ? (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
-            {recentMistakes.map((m) => (
-              <div
-                key={m._id}
-                onClick={() => navigate(`/mistakes?search=${encodeURIComponent(m.topic)}`)}
-                className="p-3 rounded-xl bg-surface-2 border border-border/70 hover:border-primary-500/30 flex items-center justify-between transition-all cursor-pointer group"
+              <Button
+                variant="outline"
+                size="sm"
+                className="w-full"
+                onClick={() => setIsReportOpen(true)}
+                rightIcon={<ArrowRight className="w-3.5 h-3.5" />}
               >
-                <div className="space-y-0.5">
-                  <div className="flex items-center gap-2">
-                    <span className="text-xs font-bold text-text-primary">{m.topic}</span>
-                    <span className="text-[10px] font-mono text-amber-400 font-bold">
-                      {m.attemptCount >= 2 ? `${m.attemptCount} repeated` : "1 unresolved"}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-text-muted line-clamp-1">{m.explanation}</p>
-                </div>
-                <ArrowRight className="w-3.5 h-3.5 text-text-muted group-hover:text-primary-400 group-hover:translate-x-0.5 transition-all shrink-0 ml-2" />
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p className="text-xs text-text-muted italic pt-1">
-            Your mistake book is empty. Start practicing to build your learning history.
-          </p>
-        )}
-      </div>
-
-      {/* ── 3.8 COMPACT PLACEMENT SIMULATION STRIP (SECTION 16) ── */}
-      <div className="rounded-2xl border border-primary-500/25 bg-surface p-5 shadow-sm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div className="flex items-start gap-3.5">
-          <div className="w-10 h-10 rounded-xl bg-primary-500/10 border border-primary-500/25 flex items-center justify-center text-primary-400 shrink-0">
-            <Award className="w-5 h-5" />
-          </div>
-          <div className="space-y-0.5">
-            <div className="flex items-center gap-2">
-              <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-primary-400">
-                REAL PLACEMENT SIMULATION
-              </span>
-              {latestSimulation && (
-                <span className="px-2 py-0.5 rounded bg-surface-2 border border-border font-mono text-[10px] font-bold text-text-muted">
-                  Last drive: {latestSimulation.scores?.overall || 0}% ({latestSimulation.readinessStatus || "Completed"})
-                </span>
-              )}
+                Full Report
+              </Button>
             </div>
+          </Card>
+
+          {/* Center Panel (6 cols): Unified 5-Dimension Progress Rows (Zero Box Clutter) */}
+          <Card className="lg:col-span-6 border border-border bg-surface p-5 shadow-xs flex flex-col justify-between">
+            <div className="flex items-center justify-between pb-3 mb-2 border-b border-border/70">
+              <div>
+                <h3 className="text-sm font-bold text-text-primary">Preparation Dimensions</h3>
+                <p className="text-[11px] text-text-muted">
+                  Click any dimension to open its workspace
+                </p>
+              </div>
+              <span className="text-[11px] font-mono text-text-muted">Weighted Model</span>
+            </div>
+
+            <div className="divide-y divide-border/60">
+              {dimensionMeters.map((dim) => {
+                const Icon = dim.icon;
+                const isPending = dim.value === "Baseline Pending" || dim.value === "Scan Needed";
+                return (
+                  <Link
+                    key={dim.id}
+                    to={dim.path}
+                    className="group py-2.5 first:pt-1 last:pb-1 flex flex-col sm:flex-row sm:items-center justify-between gap-2 hover:bg-surface-2/50 -mx-2 px-2 rounded-lg transition-colors"
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0 sm:w-52 shrink-0">
+                      <div className="w-7 h-7 rounded-lg bg-surface-2 border border-border flex items-center justify-center text-primary-600 dark:text-primary-400 shrink-0">
+                        <Icon className="w-3.5 h-3.5" />
+                      </div>
+                      <div className="min-w-0">
+                        <span className="text-xs font-bold text-text-primary block truncate">
+                          {dim.title}
+                        </span>
+                        <span className="text-[10px] text-text-muted block">
+                          {dim.weight} · {dim.source}
+                        </span>
+                      </div>
+                    </div>
+
+                    <div className="flex-1 min-w-0 space-y-1">
+                      <div className="flex items-center justify-between text-[11px]">
+                        <span className="text-text-secondary truncate">{dim.detail}</span>
+                        <span
+                          className={cn(
+                            "font-mono font-bold ml-2 shrink-0",
+                            isPending
+                              ? "text-amber-600 dark:text-amber-400"
+                              : "text-text-primary"
+                          )}
+                        >
+                          {dim.value}
+                        </span>
+                      </div>
+                      <Progress
+                        value={dim.measured ? dim.progress : 0}
+                        max={100}
+                        size="xs"
+                        colorAuto={dim.measured}
+                      />
+                    </div>
+                  </Link>
+                );
+              })}
+            </div>
+          </Card>
+
+          {/* Right Panel (3 cols): Target Companies & Priority Blocker */}
+          <Card className="lg:col-span-3 border border-border bg-surface p-5 flex flex-col justify-between gap-4 shadow-xs">
+            <div className="space-y-3">
+              <div className="flex items-center justify-between pb-2.5 border-b border-border/70">
+                <div className="flex items-center gap-2">
+                  <Building2 className="w-4 h-4 text-primary-600 dark:text-primary-400" />
+                  <h3 className="text-sm font-bold text-text-primary">Target Companies</h3>
+                </div>
+                <Link
+                  to="/profile"
+                  className="text-[11px] font-semibold text-primary-600 dark:text-primary-400 hover:underline"
+                >
+                  Edit
+                </Link>
+              </div>
+
+              <div className="flex flex-wrap gap-1.5">
+                {targetCompanies.slice(0, 4).map((comp) => (
+                  <Link
+                    key={comp}
+                    to={`/company/${encodeURIComponent(comp)}`}
+                    className="px-2.5 py-1 rounded-lg bg-surface-2 border border-border text-xs font-semibold text-text-primary hover:border-primary-500/45 transition-colors"
+                  >
+                    {comp}
+                  </Link>
+                ))}
+              </div>
+
+              <div className="rounded-xl border border-amber-500/25 bg-amber-500/8 p-3 space-y-1">
+                <span className="text-[10px] font-semibold uppercase tracking-wide text-amber-600 dark:text-amber-400 block">
+                  Priority Focus
+                </span>
+                <p className="text-xs text-text-secondary leading-relaxed">
+                  {nextBestAction.title}
+                </p>
+              </div>
+            </div>
+
+            <Link
+              to={`/company/${encodeURIComponent(targetCompanies[0])}`}
+              className="text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline inline-flex items-center justify-between pt-2 border-t border-border/70"
+            >
+              <span>Open {targetCompanies[0]} Prep</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </Link>
+          </Card>
+        </div>
+      </section>
+
+      {/* ======================================================== */}
+      {/* SECTION 3: Personalized 6-Stage Placement Journey        */}
+      {/* ======================================================== */}
+      <Suspense fallback={null}>
+        <PlacementJourney3DWidget
+          readinessScore={readinessScore}
+          readinessStatus={readinessStatus}
+          hasActivity={hasActivity}
+          dimensions={readinessReport?.dimensions || []}
+          globalData={globalData}
+          assessmentHistory={assessmentHistory}
+          codingSubmissions={codingSubmissions}
+          learningProgress={recentLearningTopics}
+          targetRole={targetRole}
+          onNavigate={navigate}
+        />
+      </Suspense>
+
+      {/* ======================================================== */}
+      {/* SECTION 4: Today's Preparation Workspace                 */}
+      {/* ======================================================== */}
+      <section className="space-y-4" data-testid="daily-preparation-workspace">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2 pb-2 border-b border-border/70">
+          <div>
+            <h2 className="text-lg sm:text-xl font-bold font-display text-text-primary">
+              Today&apos;s Preparation Workspace
+            </h2>
             <p className="text-xs text-text-secondary">
-              Test your full 5-round readiness under realistic corporate drive conditions.
+              Personalized action queue generated from your completed modules, submissions, and resume state.
             </p>
           </div>
+          {globalData?.improvementTracking?.resolvedMistakes > 0 && (
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 text-xs font-medium">
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              {globalData.improvementTracking.resolvedMistakes} mistake(s) resolved
+            </span>
+          )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => navigate("/simulation")}
-          className="px-5 py-2.5 bg-gradient-to-r from-primary-600 to-indigo-600 hover:from-primary-500 hover:to-indigo-500 text-white rounded-xl font-mono text-xs font-bold shadow-md flex items-center gap-2 cursor-pointer shrink-0 transition-transform hover:-translate-y-0.5"
-        >
-          <span>{latestSimulation ? "RETAKE SIMULATION" : "START SIMULATION"}</span>
-          <ArrowRight className="w-3.5 h-3.5" />
-        </button>
-      </div>
-
-      {/* ── 4. 7-STAGE PREPARATION PROGRESSION ── */}
-      <div className="space-y-3.5 rounded-2xl border border-border/80 bg-surface p-6 shadow-sm">
-        <div className="flex items-center justify-between border-b border-border/60 pb-3">
-          <div>
-            <h2 className="text-sm font-bold uppercase font-mono tracking-wider text-primary-400">
-              Placement Preparation Lifecycle
-            </h2>
-            <p className="text-xs text-text-secondary mt-0.5">Every step connects directly to placement readiness.</p>
-          </div>
-        </div>
-
-        <div className="grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2.5 pt-1 font-mono">
-          {[
-            { step: 1, name: "Learning", path: "/learning", done: true },
-            { step: 2, name: "Practice", path: "/arena", done: dailyPlanData?.summaryStats?.codingSolved > 0 },
-            { step: 3, name: "Quiz", path: "/aptitude", done: dailyPlanData?.summaryStats?.aptitudeSolved > 0 },
-            { step: 4, name: "Flashcards", path: "/learning", done: false },
-            { step: 5, name: "Revision", path: "/journey", done: false },
-            { step: 6, name: "Mock Interview", path: "/interview", done: dailyPlanData?.summaryStats?.interviewsCompleted > 0 },
-            { step: 7, name: "Placement Ready", path: "/history", done: readinessScore >= 80 }
-          ].map((st) => (
-            <button
-              key={st.step}
-              type="button"
-              onClick={() => navigate(st.path)}
-              className={`p-3 rounded-xl border text-center transition-all cursor-pointer ${
-                st.done 
-                  ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-400' 
-                  : 'border-border bg-surface-2 hover:border-primary-500/30 text-text-secondary hover:text-text-primary'
-              }`}
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+          {dailyWorkspaceTasks.map((task) => (
+            <Card
+              key={task.id}
+              className={cn(
+                "p-5 border flex flex-col justify-between gap-4 transition-all",
+                task.completed
+                  ? "bg-emerald-500/5 border-emerald-500/30"
+                  : "border-border hover:border-primary-500/40"
+              )}
             >
-              <div className="flex items-center justify-center gap-1 text-[10px] font-bold">
-                {st.done ? <CheckCircle2 className="w-3 h-3 text-emerald-400" /> : <span>{st.step}</span>}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-primary-600 dark:text-primary-400">
+                    {task.category}
+                  </span>
+                  <div className="flex items-center gap-2">
+                    {task.estimated && (
+                      <span className="text-[11px] text-text-muted inline-flex items-center gap-1">
+                        <Clock className="w-3 h-3" />
+                        {task.estimated}
+                      </span>
+                    )}
+                    <Badge
+                      variant={task.completed ? "success" : "secondary"}
+                      pill={true}
+                    >
+                      {task.statusLabel}
+                    </Badge>
+                  </div>
+                </div>
+                <h3 className="text-sm font-bold text-text-primary leading-snug">{task.title}</h3>
+                <p className="text-xs text-text-secondary leading-relaxed">{task.detail}</p>
               </div>
-              <span className="text-[11px] font-medium block mt-1 line-clamp-1">{st.name}</span>
-            </button>
+
+              <div className="pt-3 border-t border-border/60 flex items-center justify-between gap-2">
+                <span className="text-xs text-text-muted">
+                  {task.completed ? "Verified complete" : "Ready when you are"}
+                </span>
+                <Button
+                  size="xs"
+                  variant={task.completed ? "outline" : "primary"}
+                  onClick={() => navigate(task.path)}
+                  rightIcon={<ArrowRight className="w-3 h-3" />}
+                >
+                  {task.actionLabel}
+                </Button>
+              </div>
+            </Card>
           ))}
         </div>
-      </div>
+      </section>
 
-      {/* ── 5. PERFORMANCE ANALYTICS CHARTS ── */}
-      <div className="space-y-4">
-        <div className="flex items-center justify-between">
-          <div>
-            <h2 className="text-sm font-bold uppercase font-mono tracking-wider text-text-muted">
-              Performance Analytics
-            </h2>
-            <p className="text-xs text-text-secondary">Measured from real practice and mock attempts.</p>
+      {/* ======================================================== */}
+      {/* SECTION 5: Learning and Coding Workspace                 */}
+      {/* ======================================================== */}
+      <section className="grid grid-cols-1 lg:grid-cols-2 gap-5" aria-label="Learning and Coding Workspace">
+        {/* Learning Track Workspace */}
+        <Card className="border border-border bg-surface p-6 space-y-4 shadow-xs flex flex-col justify-between">
+          <div className="space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-border/70">
+              <div className="flex items-center gap-2">
+                <BookOpen className="w-4 h-4 text-primary-600 dark:text-primary-400" />
+                <h2 className="text-base font-bold font-display text-text-primary">
+                  Learning Workspace
+                </h2>
+              </div>
+              <Link
+                to="/learning"
+                className="text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline"
+              >
+                Open Learning Hub →
+              </Link>
+            </div>
+
+            <div className="space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-text-secondary font-medium">Curriculum Progress</span>
+                <span className="font-semibold text-text-primary">
+                  {globalData?.learningStats?.completedTopics || 0} /{" "}
+                  {globalData?.learningStats?.totalTopics || learningDashboard?.progress?.total || "—"}{" "}
+                  lessons
+                </span>
+              </div>
+              <Progress
+                value={globalData?.learningStats?.completedTopics || 0}
+                max={Math.max(
+                  1,
+                  globalData?.learningStats?.totalTopics || learningDashboard?.progress?.total || 1
+                )}
+                size="sm"
+                colorAuto={true}
+              />
+            </div>
+
+            {nextLearningToResume && (
+              <div className="rounded-xl border border-border bg-surface-2/70 p-4 flex items-center justify-between gap-3">
+                <div className="min-w-0">
+                  <span className="text-[11px] font-semibold text-primary-600 dark:text-primary-400 block">
+                    {globalData?.learningStats?.lastVisitedLearning?.topicId
+                      ? "Recently Visited Topic"
+                      : "Next Recommended Module"}
+                  </span>
+                  <span className="text-sm font-bold text-text-primary block truncate mt-0.5">
+                    {nextLearningToResume.title}
+                  </span>
+                </div>
+                <Button
+                  size="xs"
+                  variant="primary"
+                  onClick={() => navigate(`/learning/${nextLearningToResume.topicId}`)}
+                  rightIcon={<ArrowRight className="w-3 h-3" />}
+                  className="shrink-0"
+                >
+                  Open
+                </Button>
+              </div>
+            )}
+
+            {globalData?.learningStats?.sqlCourse && (
+              <div className="flex items-center justify-between text-xs px-3 py-2 rounded-lg bg-surface-2/50 border border-border">
+                <span className="text-text-secondary">SQL Complete Mastery</span>
+                <span className="font-semibold text-text-primary">
+                  {globalData.learningStats.sqlCourse.completed} /{" "}
+                  {globalData.learningStats.sqlCourse.total} levels (
+                  {globalData.learningStats.sqlCourse.percentage}%)
+                </span>
+              </div>
+            )}
           </div>
+        </Card>
+
+        {/* Coding Arena Workspace */}
+        <Card className="border border-border bg-surface p-6 space-y-4 shadow-xs flex flex-col justify-between">
+          <div className="space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-border/70">
+              <div className="flex items-center gap-2">
+                <Code2 className="w-4 h-4 text-primary-600 dark:text-primary-400" />
+                <h2 className="text-base font-bold font-display text-text-primary">
+                  Coding Arena Workspace
+                </h2>
+              </div>
+              <Link
+                to="/arena"
+                className="text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline"
+              >
+                Open Arena →
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 text-xs">
+              <div className="p-3 rounded-xl bg-surface-2/60 border border-border">
+                <span className="text-text-muted block">Problems Accepted</span>
+                <span className="text-xl font-extrabold font-display text-text-primary mt-0.5 block">
+                  {globalData?.codingStats?.problemsSolved || 0}
+                </span>
+              </div>
+              <div className="p-3 rounded-xl bg-surface-2/60 border border-border">
+                <span className="text-text-muted block">Total Submissions</span>
+                <span className="text-xl font-extrabold font-display text-text-primary mt-0.5 block">
+                  {codingSubmissions.length}
+                </span>
+              </div>
+            </div>
+
+            {codingSubmissions.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-border p-4 text-center space-y-2">
+                <p className="text-xs text-text-secondary">
+                  No coding problems attempted yet. Start your first pattern challenge to build problem-solving telemetry.
+                </p>
+                <Button size="xs" variant="outline" onClick={() => navigate("/arena")}>
+                  Solve First Problem
+                </Button>
+              </div>
+            ) : (
+              <div className="space-y-2">
+                {codingSubmissions.slice(0, 2).map((sub, idx) => (
+                  <Link
+                    key={sub._id || sub.id || idx}
+                    to={sub.problemId ? `/arena/${sub.problemId}` : "/arena"}
+                    className="flex items-center justify-between p-2.5 rounded-xl bg-surface-2/60 border border-border hover:border-primary-500/40 transition-colors"
+                  >
+                    <div className="min-w-0">
+                      <span className="text-xs font-bold text-text-primary block truncate">
+                        {sub.problemTitle || sub.problemSlug || `Problem ${String(sub.problemId || "").slice(-6)}`}
+                      </span>
+                      <span className="text-[11px] text-text-muted">
+                        {sub.language || "Code"}
+                      </span>
+                    </div>
+                    <Badge variant={sub.status === "Accepted" ? "success" : "danger"} pill={true}>
+                      {sub.status || "Attempted"}
+                    </Badge>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
+        </Card>
+      </section>
+
+      {/* ======================================================== */}
+      {/* SECTION 6: Performance & Skill Insights                  */}
+      {/* ======================================================== */}
+      <section className="space-y-4" aria-label="Performance and Skill Insights">
+        <div className="pb-2 border-b border-border/70">
+          <h2 className="text-lg sm:text-xl font-bold font-display text-text-primary">
+            Performance &amp; Skill Insights
+          </h2>
+          <p className="text-xs text-text-secondary">
+            Strictly separates verified evaluations from self-reported skills and unevaluated domains.
+          </p>
         </div>
 
-        {hasHistory ? (
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-            
-            {/* Chart 1: Readiness Trend */}
-            <div className="rounded-2xl border border-border bg-surface p-5 space-y-3">
-              <span className="text-xs font-bold text-text-primary block">Readiness Trend</span>
-              <div className="h-44 w-full">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+          {/* Left 7 Cols: Verified Strengths, Weaknesses & Self-Reported Split */}
+          <Card className="lg:col-span-7 border border-border bg-surface p-6 space-y-5 shadow-xs">
+            {/* A. Evaluated Skills Summary */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold text-text-primary">
+                  Assessment-Verified Dimensions
+                </h3>
+                <Badge variant="outline" pill={true}>Measured Only</Badge>
+              </div>
+
+              {evaluatedDimensions.length === 0 ? (
+                <div className="rounded-xl border border-dashed border-border p-4 flex flex-col sm:flex-row items-center gap-4">
+                  <EmptyDiagnosticIllustration size={64} className="shrink-0" />
+                  <div className="space-y-1 text-center sm:text-left">
+                    <p className="text-xs font-bold text-text-primary">No Evaluated Skills Yet</p>
+                    <p className="text-xs text-text-secondary">
+                      Complete a diagnostic assessment, coding challenge, or mock interview to measure strongest and weakest areas.
+                    </p>
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+                    {strongestSkill && (
+                      <div className="p-3 rounded-xl bg-emerald-500/8 border border-emerald-500/25">
+                        <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 block">
+                          Strongest Evaluated Pillar
+                        </span>
+                        <span className="text-sm font-bold text-text-primary mt-0.5 block">
+                          {strongestSkill.title} ({strongestSkill.progress}%)
+                        </span>
+                      </div>
+                    )}
+                    {weakestSkill && (
+                      <Link
+                        to={weakestSkill.path}
+                        className="p-3 rounded-xl bg-amber-500/8 border border-amber-500/25 hover:border-amber-500/50 transition-colors"
+                      >
+                        <span className="text-[11px] font-semibold text-amber-600 dark:text-amber-400 block">
+                          Lowest Evaluated / Focus Area
+                        </span>
+                        <span className="text-sm font-bold text-text-primary mt-0.5 block">
+                          {weakestSkill.title} ({weakestSkill.progress}%) →
+                        </span>
+                      </Link>
+                    )}
+                  </div>
+
+                  <div className="space-y-2.5 pt-1">
+                    {evaluatedDimensions.map((dim) => (
+                      <div key={dim.id} className="space-y-1">
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="font-semibold text-text-primary">{dim.title}</span>
+                          <span className="font-mono font-bold text-text-primary">{dim.progress}%</span>
+                        </div>
+                        <Progress value={dim.progress} max={100} size="xs" colorAuto={true} />
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* B. Not-Yet-Evaluated & Self-Reported Separation */}
+            <div className="pt-4 border-t border-border/70 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+              <div className="space-y-2">
+                <span className="font-semibold text-text-primary block">
+                  Not Yet Evaluated ({unevaluatedDimensions.length})
+                </span>
+                {unevaluatedDimensions.length === 0 ? (
+                  <p className="text-text-muted">All 5 placement domains have baseline measurements.</p>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {unevaluatedDimensions.map((d) => (
+                      <Link
+                        key={d.id}
+                        to={d.path}
+                        className="px-2 py-1 rounded-md bg-surface-2 border border-border text-text-secondary hover:text-text-primary hover:border-primary-500/40"
+                      >
+                        {d.title}
+                      </Link>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div className="space-y-2">
+                <span className="font-semibold text-text-primary block">
+                  Self-Reported Profile Skills ({selfReportedSkills.length})
+                </span>
+                {selfReportedSkills.length === 0 ? (
+                  <Link to="/profile" className="text-primary-600 dark:text-primary-400 hover:underline inline-block">
+                    Add skills in your profile →
+                  </Link>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {selfReportedSkills.slice(0, 6).map((sk) => (
+                      <span
+                        key={sk}
+                        className="px-2 py-1 rounded-md bg-surface-2 border border-border text-text-secondary"
+                      >
+                        {sk}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          </Card>
+
+          {/* Right 5 Cols: Historical Trend Chart */}
+          <Card className="lg:col-span-5 border border-border bg-surface p-6 space-y-4 shadow-xs flex flex-col justify-between">
+            <div className="flex items-center justify-between pb-2 border-b border-border/70">
+              <h3 className="text-sm font-bold text-text-primary flex items-center gap-2">
+                <TrendingUp className="w-4 h-4 text-primary-600 dark:text-primary-400" />
+                <span>Assessment &amp; Mock Trend</span>
+              </h3>
+              <span className="text-xs text-text-muted">{progressChartData.length} session(s)</span>
+            </div>
+
+            {progressChartData.length < 2 ? (
+              <div className="py-8 text-center space-y-2 my-auto">
+                <TrendingUp className="w-7 h-7 text-text-muted mx-auto" />
+                <h4 className="text-sm font-bold text-text-primary">Trend Chart Waiting for History</h4>
+                <p className="text-xs text-text-secondary max-w-xs mx-auto">
+                  Complete at least two diagnostic assessments or mock interviews to plot verified score progression.
+                </p>
+              </div>
+            ) : (
+              <div className="h-52 w-full">
                 <ResponsiveContainer width="100%" height="100%">
-                  <LineChart data={trendData}>
-                    <XAxis dataKey="date" stroke="#64748b" fontSize={10} tickLine={false} />
-                    <YAxis domain={[0, 100]} stroke="#64748b" fontSize={10} tickLine={false} width={25} />
-                    <Tooltip 
-                      contentStyle={{ backgroundColor: "#0F1629", borderColor: "rgba(255,255,255,0.1)", borderRadius: "8px", fontSize: "11px" }}
+                  <LineChart data={progressChartData} margin={{ top: 10, right: 10, left: -24, bottom: 0 }}>
+                    <XAxis dataKey="label" stroke="var(--text-muted)" fontSize={11} tickLine={false} />
+                    <YAxis domain={[0, 100]} stroke="var(--text-muted)" fontSize={11} tickLine={false} />
+                    <RechartsTooltip content={<ChartTooltip />} />
+                    <Line
+                      type="monotone"
+                      dataKey="score"
+                      name="Score"
+                      stroke="#C83E21"
+                      strokeWidth={2.5}
+                      dot={{ fill: "#C83E21", r: 4 }}
+                      activeDot={{ r: 6, fill: "#F06A4E" }}
                     />
-                    <Line type="monotone" dataKey="score" stroke="#7C5CFC" strokeWidth={2.5} dot={{ r: 3, fill: "#7C5CFC" }} activeDot={{ r: 5 }} />
                   </LineChart>
                 </ResponsiveContainer>
               </div>
+            )}
+
+            <div className="pt-3 border-t border-border/60 flex items-center justify-between text-xs text-text-muted">
+              <span>Unresolved mistakes: {unresolvedMistakes.length}</span>
+              <Link to="/mistakes" className="font-semibold text-primary-600 dark:text-primary-400 hover:underline">
+                Mistake Book →
+              </Link>
             </div>
+          </Card>
+        </div>
+      </section>
 
-            {/* Chart 2: Weekly Activity */}
-            <div className="rounded-2xl border border-border bg-surface p-5 space-y-3">
-              <span className="text-xs font-bold text-text-primary block">Weekly Activity</span>
-              <div className="h-44 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={weeklyActivityData}>
-                    <XAxis dataKey="day" stroke="#64748b" fontSize={10} tickLine={false} />
-                    <YAxis allowDecimals={false} stroke="#64748b" fontSize={10} tickLine={false} width={20} />
-                    <Tooltip 
-                      contentStyle={{ backgroundColor: "#0F1629", borderColor: "rgba(255,255,255,0.1)", borderRadius: "8px", fontSize: "11px" }}
-                    />
-                    <Bar dataKey="count" fill="#4EA8FF" radius={[4, 4, 0, 0]} />
-                  </BarChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-
-            {/* Chart 3: Skill Progress */}
-            <div className="rounded-2xl border border-border bg-surface p-5 space-y-3">
-              <span className="text-xs font-bold text-text-primary block">Skill Competency Radar</span>
-              <div className="h-44 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <RadarChart data={radarData}>
-                    <PolarGrid stroke="rgba(255,255,255,0.08)" />
-                    <PolarAngleAxis dataKey="subject" stroke="#94a3b8" fontSize={9} />
-                    <Radar dataKey="score" stroke="#5DE7FF" fill="#5DE7FF" fillOpacity={0.25} />
-                  </RadarChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-
-          </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            
-            {/* Visual Skill Radar */}
-            <div className="rounded-2xl border border-border bg-surface p-5 space-y-3">
-              <span className="text-xs font-bold text-text-primary block">Skill Benchmark Radar</span>
-              <div className="h-48 w-full">
-                <ResponsiveContainer width="100%" height="100%">
-                  <RadarChart data={radarData}>
-                    <PolarGrid stroke="rgba(255,255,255,0.08)" />
-                    <PolarAngleAxis dataKey="subject" stroke="#94a3b8" fontSize={10} />
-                    <Radar dataKey="score" stroke="#7C5CFC" fill="#7C5CFC" fillOpacity={0.2} />
-                  </RadarChart>
-                </ResponsiveContainer>
-              </div>
-            </div>
-
-            {/* Honest Empty State for Trends */}
-            <div className="rounded-2xl border border-dashed border-border bg-surface p-6 flex flex-col items-center justify-center text-center space-y-3">
-              <AlertCircle className="w-8 h-8 text-text-muted animate-pulse" />
-              <h4 className="text-sm font-bold text-text-primary">Not Enough Attempts for Trend Analysis</h4>
-              <p className="text-xs text-text-secondary max-w-xs leading-relaxed">
-                Complete at least 2 coding sessions or mock interviews to unlock your historical readiness trajectory.
-              </p>
-              <button
-                type="button"
-                onClick={() => navigate(priorityTask.path)}
-                className="px-4 py-2 bg-primary-600 hover:bg-primary-500 text-white rounded-xl text-xs font-bold cursor-pointer"
-              >
-                Start First Session
-              </button>
-            </div>
-
-          </div>
-        )}
-      </div>
-
-      {/* ── 6. AI RECOMMENDATION ── */}
-      <div className="rounded-2xl border border-border/80 bg-surface p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm">
-        <div className="flex items-start gap-3.5">
-          <div className="w-9 h-9 rounded-xl bg-primary-500/10 border border-primary-500/25 flex items-center justify-center text-primary-400 shrink-0">
-            <Bot className="w-5 h-5" />
-          </div>
+      {/* ======================================================== */}
+      {/* SECTION 7: Recent Activity                               */}
+      {/* ======================================================== */}
+      <section className="space-y-4" data-testid="activity-improvement-section">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-2 border-b border-border/70">
           <div>
-            <span className="text-[10px] font-mono uppercase font-bold text-primary-400 block tracking-wider">
-              AI RECOMMENDATION
-            </span>
-            <p className="text-xs sm:text-sm text-text-secondary mt-0.5 leading-relaxed">
-              {aiRecommendation?.recommendation || (primaryWeakness ? `Focus on ${primaryWeakness.topic} recovery to address recurring errors and gain up to +8 points in your readiness model.` : "Complete your initial diagnostic assessment or first practice session to calibrate your preparation trajectory.")}
+            <h2 className="text-lg sm:text-xl font-bold font-display text-text-primary">
+              Recent Activity
+            </h2>
+            <p className="text-xs text-text-secondary">
+              Latest completed lessons, coding submissions, assessments, mocks, and resume scans.
             </p>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1 p-1 rounded-xl bg-surface-2 border border-border text-xs font-semibold">
+            {[
+              { id: "overview", label: "Overview" },
+              {
+                id: "coding_learning",
+                label: `Learning & Coding (${recentLearningTopics.length + codingSubmissions.length})`,
+              },
+              {
+                id: "assessments",
+                label: `Assessments & Mocks (${assessmentHistory.length + (globalData?.recentInterviews?.length || 0)})`,
+              },
+            ].map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActivityTab(tab.id)}
+                className={cn(
+                  "px-3 py-1.5 rounded-lg transition-colors cursor-pointer",
+                  activityTab === tab.id
+                    ? "bg-surface text-text-primary shadow-xs font-bold"
+                    : "text-text-muted hover:text-text-primary"
+                )}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={() => navigate(aiRecommendation?.actionRoute || weaknessData?.practiceRoute || "/arena")}
-          className="px-5 py-2.5 bg-surface-2 hover:bg-surface-hover border border-border hover:border-primary-500/40 text-text-primary rounded-xl font-bold text-xs transition-colors shrink-0 cursor-pointer flex items-center gap-1.5"
-        >
-          <span>{aiRecommendation?.actionLabel || "START NOW"}</span>
-          <ArrowRight className="w-3.5 h-3.5" />
-        </button>
-      </div>
+        {(activityTab === "overview" || activityTab === "coding_learning") && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <Card className="p-5 border border-border space-y-3">
+              <div className="flex items-center justify-between pb-2 border-b border-border/60">
+                <span className="text-sm font-bold text-text-primary flex items-center gap-2">
+                  <BookOpen className="w-4 h-4 text-primary-500" />
+                  Recent Learning Activity
+                </span>
+                <Link to="/learning" className="text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline">
+                  Learning Hub →
+                </Link>
+              </div>
+              {recentLearningTopics.length === 0 ? (
+                <p className="text-xs text-text-secondary py-4 text-center">
+                  No learning lessons started or completed yet.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {recentLearningTopics.slice(0, 4).map((topic, idx) => (
+                    <Link
+                      key={topic.topicId || idx}
+                      to={`/learning/${topic.topicId}`}
+                      className="flex items-center justify-between p-2.5 rounded-xl bg-surface-2/60 border border-border hover:border-primary-500/40"
+                    >
+                      <div className="min-w-0">
+                        <span className="text-xs font-bold text-text-primary block truncate">{topic.title}</span>
+                        <span className="text-[11px] text-text-muted">{topic.category || "Lesson"}</span>
+                      </div>
+                      <Badge variant={topic.status === "completed" ? "success" : "warning"} pill={true}>
+                        {topic.status === "completed" ? "Completed" : topic.status === "needs_revision" ? "Revision" : "In Progress"}
+                      </Badge>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </Card>
 
-      {/* Full Readiness Report Modal */}
+            <Card className="p-5 border border-border space-y-3">
+              <div className="flex items-center justify-between pb-2 border-b border-border/60">
+                <span className="text-sm font-bold text-text-primary flex items-center gap-2">
+                  <Code2 className="w-4 h-4 text-primary-500" />
+                  Coding Submissions
+                </span>
+                <Link to="/arena" className="text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline">
+                  Coding Arena →
+                </Link>
+              </div>
+              {codingSubmissions.length === 0 ? (
+                <p className="text-xs text-text-secondary py-4 text-center">
+                  No coding submissions recorded yet.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {codingSubmissions.slice(0, 4).map((sub, idx) => (
+                    <Link
+                      key={sub._id || sub.id || idx}
+                      to={sub.problemId ? `/arena/${sub.problemId}` : "/arena"}
+                      className="flex items-center justify-between p-2.5 rounded-xl bg-surface-2/60 border border-border hover:border-primary-500/40"
+                    >
+                      <div className="min-w-0">
+                        <span className="text-xs font-bold text-text-primary block truncate">
+                          {sub.problemTitle || sub.problemSlug || `Problem ${String(sub.problemId || "").slice(-6)}`}
+                        </span>
+                        <span className="text-[11px] text-text-muted">{sub.language || "Code"}</span>
+                      </div>
+                      <Badge variant={sub.status === "Accepted" ? "success" : "danger"} pill={true}>
+                        {sub.status || "Attempted"}
+                      </Badge>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </Card>
+          </div>
+        )}
+
+        {(activityTab === "overview" || activityTab === "assessments") && (
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <Card className="p-5 border border-border space-y-3">
+              <div className="flex items-center justify-between pb-2 border-b border-border/60">
+                <span className="text-sm font-bold text-text-primary flex items-center gap-2">
+                  <ClipboardCheck className="w-4 h-4 text-primary-500" />
+                  Assessments Attempted
+                </span>
+                <Link to="/assessments" className="text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline">
+                  Assessments →
+                </Link>
+              </div>
+              {assessmentHistory.length === 0 ? (
+                <p className="text-xs text-text-secondary py-4 text-center">
+                  No assessment attempts recorded yet.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {assessmentHistory.slice(0, 4).map((att, idx) => (
+                    <Link
+                      key={att._id || att.id || idx}
+                      to="/assessments"
+                      className="flex items-center justify-between p-2.5 rounded-xl bg-surface-2/60 border border-border hover:border-primary-500/40"
+                    >
+                      <div className="min-w-0">
+                        <span className="text-xs font-bold text-text-primary block truncate">
+                          {att.title || "Placement Assessment"}
+                        </span>
+                        <span className="text-[11px] text-text-muted">
+                          {att.assessmentType || att.category || "Assessment"}
+                        </span>
+                      </div>
+                      <span className="text-xs font-mono font-bold px-2 py-0.5 rounded bg-primary-500/15 text-primary-600 dark:text-primary-300 border border-primary-500/25">
+                        {Math.round(att.score ?? att.overallScore ?? att.accuracy ?? 0)}%
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              )}
+            </Card>
+
+            <Card className="p-5 border border-border space-y-3">
+              <div className="flex items-center justify-between pb-2 border-b border-border/60">
+                <span className="text-sm font-bold text-text-primary flex items-center gap-2">
+                  <Bot className="w-4 h-4 text-primary-500" />
+                  Mock Interviews &amp; Resume Scans
+                </span>
+                <Link to="/resume" className="text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline">
+                  Resume &amp; ATS →
+                </Link>
+              </div>
+
+              {(!globalData?.recentInterviews || globalData.recentInterviews.length === 0) && !resumeUploaded ? (
+                <p className="text-xs text-text-secondary py-4 text-center">
+                  No mock interviews or resume scans recorded yet.
+                </p>
+              ) : (
+                <div className="space-y-2">
+                  {(globalData?.recentInterviews || []).slice(0, 3).map((session, idx) => (
+                    <Link
+                      key={session._id || session.id || idx}
+                      to={`/history/${session._id || session.id}`}
+                      className="flex items-center justify-between p-2.5 rounded-xl bg-surface-2/60 border border-border hover:border-primary-500/40"
+                    >
+                      <div className="min-w-0">
+                        <span className="text-xs font-bold text-text-primary block truncate">
+                          {session.role || targetRole} Mock Interview
+                        </span>
+                        <span className="text-[11px] text-text-muted">
+                          {session.targetCompany || "General Round"}
+                        </span>
+                      </div>
+                      <span className="text-xs font-mono font-bold px-2 py-0.5 rounded bg-primary-500/15 text-primary-600 dark:text-primary-300 border border-primary-500/25">
+                        {session.overallScore || 0}%
+                      </span>
+                    </Link>
+                  ))}
+
+                  {resumeUploaded && (
+                    <Link
+                      to="/resume?view=analysis"
+                      className="flex items-center justify-between p-2.5 rounded-xl bg-surface-2/60 border border-border hover:border-primary-500/40"
+                    >
+                      <div className="min-w-0">
+                        <span className="text-xs font-bold text-text-primary block">
+                          Resume Intelligence Status
+                        </span>
+                        <span className="text-[11px] text-text-muted">
+                          {resumeDim?.metricType === "measured"
+                            ? "ATS Compatibility Verified"
+                            : "PDF uploaded — inspect extracted data"}
+                        </span>
+                      </div>
+                      <Badge variant={resumeDim?.metricType === "measured" ? "success" : "warning"} pill={true}>
+                        {resumeDim?.metricType === "measured" ? `${resumeDim.score}%` : "Scan Ready"}
+                      </Badge>
+                    </Link>
+                  )}
+                </div>
+              )}
+            </Card>
+          </div>
+        )}
+      </section>
+
       <ReadinessReportModal
         isOpen={isReportOpen}
         onClose={() => setIsReportOpen(false)}
-        reportData={readinessReport}
+        reportData={{
+          targetRole,
+          overallReadiness: readinessScore,
+          readinessStatus,
+          dimensions: readinessReport.dimensions || [],
+          mainBlocker: readinessReport.mainBlocker || "None detected",
+          formulaExplanation:
+            "Composite of Coding (30%), Aptitude (20%), Technical Learning (20%), AI Mock Interview (20%), and Resume ATS (10%).",
+        }}
       />
-
     </div>
   );
 }

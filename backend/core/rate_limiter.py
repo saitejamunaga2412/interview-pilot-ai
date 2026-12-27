@@ -122,6 +122,7 @@ class RateLimiterMiddleware(BaseHTTPMiddleware):
                 "/api/coding/submit",
                 "/api/coding/submissions",
                 "/api/company/mentor-chat",
+                "/api/career-advisor/roadmap",
                 "/api/resume/upload",
                 "/api/resume/analyze",
                 "/api/resume/ats/analyze",

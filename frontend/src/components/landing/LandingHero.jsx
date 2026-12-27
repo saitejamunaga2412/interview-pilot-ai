@@ -1,80 +1,100 @@
-import React from "react";
+import React, { Suspense, lazy, useState } from "react";
 import { Link } from "react-router-dom";
 import { motion } from "framer-motion";
-import { 
-  ArrowRight, ShieldCheck, Target, Zap, 
-  Bot, Code2, Sparkles, CheckCircle2, ChevronRight, Terminal, BookOpen, Layers
+import {
+  ArrowRight,
+  Award,
+  BookOpen,
+  Box,
+  CheckCircle2,
+  ClipboardCheck,
+  Code2,
+  FileCheck2,
+  Monitor,
+  ShieldCheck,
 } from "lucide-react";
+import heroWorkspaceImg from "../../assets/landing/hero-student-workspace.webp";
+import dashboardPreviewImg from "../../assets/landing/product-dashboard-journey.webp";
+
+const LandingJourneyHero3D = lazy(() => import("./LandingJourneyHero3D"));
+
+const JOURNEY_PILLS = [
+  { step: "01", label: "Assess", icon: ClipboardCheck },
+  { step: "02", label: "Learn", icon: BookOpen },
+  { step: "03", label: "Practise", icon: Code2 },
+  { step: "04", label: "Improve", icon: FileCheck2 },
+  { step: "05", label: "Placement Ready", icon: Award },
+];
 
 export default function LandingHero() {
+  const [heroMode, setHeroMode] = useState("product"); // "product" | "3d"
+
   const containerVariants = {
     hidden: { opacity: 0 },
     visible: {
       opacity: 1,
-      transition: {
-        staggerChildren: 0.12,
-        delayChildren: 0.1
-      }
-    }
+      transition: { staggerChildren: 0.1, delayChildren: 0.08 },
+    },
   };
 
   const itemVariants = {
-    hidden: { opacity: 0, y: 16 },
-    visible: { opacity: 1, y: 0, transition: { type: "spring", stiffness: 120, damping: 20 } }
+    hidden: { opacity: 0, y: 14 },
+    visible: {
+      opacity: 1,
+      y: 0,
+      transition: { type: "spring", stiffness: 120, damping: 20 },
+    },
   };
 
   return (
-    <section className="relative min-h-[94vh] pt-32 pb-20 flex flex-col justify-center items-center overflow-hidden bg-[#070A13]">
-      {/* Background glow ambiance */}
-      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[700px] sm:w-[1100px] h-[500px] bg-gradient-to-tr from-indigo-600/15 via-cyan-500/10 to-purple-600/15 rounded-full blur-[140px] pointer-events-none -z-10" />
-      <div className="absolute top-1/3 -left-32 w-[450px] h-[450px] bg-cyan-600/10 rounded-full blur-[120px] pointer-events-none -z-10" />
-      <div className="absolute inset-0 bg-[radial-gradient(#182238_1px,transparent_1px)] [background-size:32px_32px] opacity-35 -z-10" />
+    <section className="relative min-h-[92vh] pt-28 sm:pt-32 pb-16 sm:pb-20 flex flex-col justify-center items-center overflow-hidden bg-bg-base text-text-primary">
+      {/* Subtle Editorial Backdrop Grid & Warm Coral Glow */}
+      <div className="absolute top-1/4 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[680px] sm:w-[980px] h-[420px] bg-primary-500/8 rounded-full blur-[130px] pointer-events-none -z-10" />
+      <div className="absolute inset-0 bg-visual-grid opacity-65 -z-10" />
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 w-full relative z-10">
-        <div className="grid grid-cols-1 lg:grid-cols-12 gap-12 lg:gap-8 items-center">
-          
-          {/* LEFT COLUMN: Narrative */}
-          <motion.div 
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-10 items-center">
+          {/* LEFT COLUMN: Clear Editorial Headline & Immediate CTAs */}
+          <motion.div
             variants={containerVariants}
             initial="hidden"
             animate="visible"
-            className="lg:col-span-6 text-center lg:text-left space-y-6"
+            className="lg:col-span-5 text-center lg:text-left space-y-6"
           >
-            {/* Eyebrow */}
-            <motion.div variants={itemVariants} className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#111728]/90 border border-cyan-500/30 backdrop-blur-md shadow-lg shadow-cyan-950/20">
-              <span className="w-2 h-2 rounded-full bg-cyan-400 animate-pulse" />
-              <span className="text-[11px] font-mono font-semibold text-cyan-300 tracking-wider uppercase">
-                AI-Powered Placement Operating System
+            <motion.div
+              variants={itemVariants}
+              className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-surface border border-primary-500/30 shadow-xs"
+            >
+              <span className="w-2 h-2 rounded-full bg-primary-600 dark:bg-primary-400" />
+              <span className="text-[11px] font-mono font-semibold text-primary-700 dark:text-primary-300 tracking-wider uppercase">
+                AI-Powered Placement Command Center
               </span>
             </motion.div>
 
-            {/* Headline */}
-            <motion.h1 
-              variants={itemVariants} 
-              className="text-4xl sm:text-5xl lg:text-6xl font-extrabold tracking-tight text-white leading-[1.12]"
+            <motion.h1
+              variants={itemVariants}
+              className="text-4xl sm:text-5xl lg:text-[3.2rem] font-extrabold tracking-tight text-text-primary leading-[1.08] font-display"
             >
-              Your Personal AI Partner for{" "}
-              <span className="text-transparent bg-clip-text bg-gradient-to-r from-cyan-300 via-indigo-200 to-purple-400">
-                Placement Preparation
+              Your Placement Journey,{" "}
+              <span className="text-primary-600 dark:text-primary-400">
+                Engineered Around You.
               </span>
             </motion.h1>
 
-            {/* Supporting Text */}
-            <motion.p 
-              variants={itemVariants} 
-              className="text-slate-300 text-sm sm:text-base max-w-xl mx-auto lg:mx-0 leading-relaxed font-normal"
+            <motion.p
+              variants={itemVariants}
+              className="text-text-secondary text-sm sm:text-base max-w-xl mx-auto lg:mx-0 leading-relaxed font-normal"
             >
-              Assess your skills, build a personalized preparation plan, practice coding, improve your resume, and prepare for interviews with AI-powered guidance.
+              Assess your skills, build a personalized preparation plan, practise coding, improve your resume and prepare confidently for interviews with AI-powered guidance.
             </motion.p>
 
-            {/* CTAs */}
-            <motion.div 
-              variants={itemVariants} 
-              className="flex flex-wrap items-center justify-center lg:justify-start gap-4 pt-2"
+            <motion.div
+              variants={itemVariants}
+              className="flex flex-wrap items-center justify-center lg:justify-start gap-3.5 pt-1"
             >
               <Link
                 to="/register"
-                className="px-7 py-3.5 bg-gradient-to-r from-cyan-500 via-indigo-600 to-purple-600 hover:opacity-95 text-white rounded-xl font-bold text-sm shadow-xl shadow-indigo-600/25 flex items-center gap-2 transition-all hover:-translate-y-0.5 cursor-pointer"
+                className="px-7 py-3.5 bg-primary-600 hover:bg-primary-700 text-white rounded-xl font-bold text-sm shadow-lg shadow-primary-600/25 flex items-center gap-2 transition-all hover:-translate-y-0.5 cursor-pointer"
               >
                 <span>Start Your Preparation</span>
                 <ArrowRight className="w-4 h-4" />
@@ -82,120 +102,190 @@ export default function LandingHero() {
 
               <a
                 href="#features"
-                className="px-7 py-3.5 bg-[#101626]/90 hover:bg-[#161F36] border border-border/80 text-slate-300 hover:text-white rounded-xl font-bold text-sm transition-all cursor-pointer"
+                className="px-7 py-3.5 bg-surface hover:bg-surface-hover border border-border text-text-primary rounded-xl font-bold text-sm transition-all cursor-pointer"
               >
                 Explore Features
               </a>
             </motion.div>
 
-            {/* Trust highlights */}
-            <motion.div 
-              variants={itemVariants} 
-              className="pt-6 border-t border-border/40 grid grid-cols-3 gap-4 max-w-lg mx-auto lg:mx-0"
+            <motion.div
+              variants={itemVariants}
+              className="pt-5 border-t border-border grid grid-cols-3 gap-3 max-w-lg mx-auto lg:mx-0"
             >
-              <div className="flex items-center gap-2 text-xs text-slate-300">
-                <CheckCircle2 className="w-4 h-4 text-cyan-400 shrink-0" />
+              <div className="flex items-center gap-2 text-xs text-text-secondary">
+                <CheckCircle2 className="w-4 h-4 text-primary-600 dark:text-primary-400 shrink-0" />
                 <span>Zero Fake Metrics</span>
               </div>
-              <div className="flex items-center gap-2 text-xs text-slate-300">
-                <CheckCircle2 className="w-4 h-4 text-indigo-400 shrink-0" />
+              <div className="flex items-center gap-2 text-xs text-text-secondary">
+                <CheckCircle2 className="w-4 h-4 text-amber-600 dark:text-amber-400 shrink-0" />
                 <span>Real Code Sandbox</span>
               </div>
-              <div className="flex items-center gap-2 text-xs text-slate-300">
-                <CheckCircle2 className="w-4 h-4 text-purple-400 shrink-0" />
+              <div className="flex items-center gap-2 text-xs text-text-secondary">
+                <CheckCircle2 className="w-4 h-4 text-teal-600 dark:text-teal-400 shrink-0" />
                 <span>Adaptive Roadmaps</span>
               </div>
             </motion.div>
           </motion.div>
 
-          {/* RIGHT COLUMN: Realistic Platform Interactive Window */}
-          <motion.div 
-            initial={{ opacity: 0, scale: 0.95 }}
-            animate={{ opacity: 1, scale: 1 }}
-            transition={{ duration: 0.6, delay: 0.2 }}
-            className="lg:col-span-6 relative"
+          {/* RIGHT COLUMN: Realistic Student Workspace Photography + Actual Product Preview */}
+          <motion.div
+            initial={{ opacity: 0, y: 16 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.45, delay: 0.15 }}
+            className="lg:col-span-7 relative"
+            data-testid="landing-hero-showcase"
           >
-            <div className="relative rounded-2xl border border-cyan-500/20 bg-[#0E1322]/90 shadow-2xl shadow-indigo-950/40 backdrop-blur-xl p-5 overflow-hidden">
-              {/* Top Window Bar */}
-              <div className="flex items-center justify-between border-b border-border/50 pb-3 mb-4">
+            <div className="rounded-2xl border border-border bg-surface shadow-xl overflow-hidden">
+              {/* Showcase Header */}
+              <div className="px-4 sm:px-5 py-3 bg-surface-2 border-b border-border flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <div className="w-3 h-3 rounded-full bg-rose-500/80" />
-                  <div className="w-3 h-3 rounded-full bg-amber-500/80" />
-                  <div className="w-3 h-3 rounded-full bg-emerald-500/80" />
-                  <span className="ml-2 text-xs font-mono text-slate-400">interviewpilot-workspace // active-session</span>
-                </div>
-                <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
-                  LIVE AI EVALUATOR
-                </span>
-              </div>
-
-              {/* IDE & Teacher Split Preview */}
-              <div className="space-y-4">
-                {/* Code execution sample */}
-                <div className="rounded-xl bg-[#090D18] border border-border/60 p-4 font-mono text-xs">
-                  <div className="flex items-center justify-between text-text-muted mb-2 text-[11px]">
-                    <span className="flex items-center gap-1.5 text-cyan-400">
-                      <Terminal className="w-3.5 h-3.5" /> two_sum.py
-                    </span>
-                    <span className="text-emerald-400">Judge0: Execution Success (48ms)</span>
-                  </div>
-                  <pre className="text-slate-300 leading-relaxed overflow-x-auto no-scrollbar">
-                    <code>
-                      <span className="text-purple-400">def</span>{" "}
-                      <span className="text-cyan-300">two_sum</span>(nums: List[int], target: int):<br />
-                      {"    "}seen = &#123;&#125;<br />
-                      {"    "}<span className="text-purple-400">for</span> i, num <span className="text-purple-400">in</span> enumerate(nums):<br />
-                      {"        "}diff = target - num<br />
-                      {"        "}<span className="text-purple-400">if</span> diff <span className="text-purple-400">in</span> seen:<br />
-                      {"            "}<span className="text-purple-400">return</span> [seen[diff], i]<br />
-                      {"        "}seen[num] = i
-                    </code>
-                  </pre>
+                  <span className="w-2 h-2 rounded-full bg-primary-600 dark:bg-primary-400" />
+                  <span className="text-[11px] font-mono font-semibold text-text-secondary">
+                    InterviewPilot AI · Placement Workspace
+                  </span>
                 </div>
 
-                {/* AI Teacher structured response card */}
-                <div className="rounded-xl bg-[#111728]/90 border border-indigo-500/30 p-4 space-y-2">
-                  <div className="flex items-center gap-2">
-                    <div className="w-6 h-6 rounded-lg bg-indigo-500/20 border border-indigo-500/40 flex items-center justify-center text-indigo-300">
-                      <Bot className="w-3.5 h-3.5" />
-                    </div>
-                    <span className="text-xs font-semibold text-white">AI Placement Teacher &middot; Analysis</span>
-                  </div>
-                  <p className="text-xs text-slate-300 leading-relaxed">
-                    Optimal <strong className="text-cyan-300">O(N) time</strong> & <strong className="text-cyan-300">O(N) space</strong>. Hash table lookup eliminates the brute-force nested loop. Next step: practice the <em>Two Pointers</em> pattern on sorted arrays.
-                  </p>
-                  <div className="pt-2 flex flex-wrap gap-2 text-[10px]">
-                    <span className="px-2 py-0.5 rounded bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                      Passed 5/5 Hidden Cases
-                    </span>
-                    <span className="px-2 py-0.5 rounded bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
-                      Time Complexity: O(N)
-                    </span>
-                  </div>
-                </div>
-
-                {/* ATS Resume Diagnostic mini-card */}
-                <div className="rounded-xl bg-[#0F1424] border border-border/60 p-3.5 flex items-center justify-between text-xs">
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-lg bg-purple-500/10 border border-purple-500/20 flex items-center justify-center text-purple-400">
-                      <ShieldCheck className="w-4 h-4" />
-                    </div>
-                    <div>
-                      <p className="font-semibold text-white text-xs">ATS Resume Analyzer</p>
-                      <p className="text-[11px] text-slate-400">Target Role: Full Stack Software Engineer</p>
-                    </div>
-                  </div>
-                  <Link
-                    to="/resume"
-                    className="text-[11px] font-medium text-cyan-400 hover:text-cyan-300 flex items-center gap-1"
+                {/* Switch between Realistic Photography + Live UI vs Optional 3D Architecture */}
+                <div className="inline-flex p-0.5 rounded-lg bg-bg-base border border-border text-[11px] font-mono">
+                  <button
+                    type="button"
+                    onClick={() => setHeroMode("product")}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
+                      heroMode === "product"
+                        ? "bg-primary-600 text-white"
+                        : "text-text-secondary hover:text-text-primary"
+                    }`}
                   >
-                    Scan &rarr;
-                  </Link>
+                    <Monitor className="w-3 h-3" />
+                    <span>Workspace View</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setHeroMode("3d")}
+                    className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-md font-semibold transition-colors cursor-pointer ${
+                      heroMode === "3d"
+                        ? "bg-primary-600 text-white"
+                        : "text-text-secondary hover:text-text-primary"
+                    }`}
+                  >
+                    <Box className="w-3 h-3" />
+                    <span>3D Pipeline</span>
+                  </button>
                 </div>
               </div>
+
+              {heroMode === "3d" ? (
+                <div className="p-4 sm:p-5">
+                  <Suspense
+                    fallback={
+                      <div className="h-[290px] rounded-xl border border-border bg-surface-2 flex items-center justify-center text-xs font-mono text-text-muted">
+                        Loading Interactive 3D Pipeline...
+                      </div>
+                    }
+                  >
+                    <LandingJourneyHero3D />
+                  </Suspense>
+                </div>
+              ) : (
+                <div className="p-4 sm:p-5 space-y-3.5">
+                  {/* Editorial Workstation Photography + Non-Obscuring Module Stack */}
+                  <div className="relative rounded-2xl overflow-hidden border border-border bg-[#0E1014]">
+                    <img
+                      src={heroWorkspaceImg}
+                      alt="South Asian male engineering student with headphones preparing software code at a sunlit laptop workstation"
+                      width={1280}
+                      height={720}
+                      loading="eager"
+                      fetchPriority="high"
+                      className="w-full h-[230px] sm:h-[290px] object-cover object-right block"
+                    />
+                    <div className="absolute inset-0 bg-gradient-to-r from-[#0E1014]/65 via-transparent to-transparent pointer-events-none" />
+
+                    {/* Clean Edge-Aligned Capability Pills in Left Negative Space (Never Occludes Subject) */}
+                    <div className="hidden sm:flex flex-col gap-1.5 absolute top-3.5 left-3.5 max-w-[175px]">
+                      {[
+                        { tag: "Learn", label: "SQL & DSA Labs" },
+                        { tag: "Practise", label: "Coding Arena" },
+                        { tag: "Improve", label: "ATS & Resume" },
+                        { tag: "Assess", label: "AI Mock Rounds" },
+                      ].map((chip) => (
+                        <div
+                          key={chip.label}
+                          className="px-2.5 py-1.5 rounded-xl bg-[#0E1014]/82 border border-white/15 backdrop-blur-md text-[10px] text-white flex items-center justify-between gap-2 shadow-sm"
+                        >
+                          <span className="font-semibold truncate">{chip.label}</span>
+                          <span className="text-[9px] font-mono text-primary-400 uppercase shrink-0">
+                            {chip.tag}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+
+                    {/* Bottom-Left Verified Marker in Clean Negative Space */}
+                    <div className="absolute bottom-3.5 left-3.5 px-2.5 py-1 rounded-full bg-[#0E1014]/85 border border-white/15 text-[10px] font-mono text-white flex items-center gap-1.5 backdrop-blur-md">
+                      <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                      <span>Placement Command Center</span>
+                    </div>
+                  </div>
+
+                  {/* Sleek Below-Image Command Center Strip (All Viewports, Zero Overlap) */}
+                  <div className="rounded-xl border border-border bg-surface-2 p-2.5 flex items-center justify-between gap-3">
+                    <img
+                      src={dashboardPreviewImg}
+                      alt="Actual InterviewPilot AI Dashboard Product Preview showing Readiness Index and preparation pillars"
+                      width={960}
+                      height={360}
+                      loading="eager"
+                      className="w-24 sm:w-32 h-11 sm:h-12 object-cover object-top rounded-lg border border-border shrink-0"
+                    />
+                    <div className="min-w-0 flex-1 text-left">
+                      <div className="text-[11px] font-bold text-text-primary truncate">
+                        Actual App UI · Unified Readiness Dashboard
+                      </div>
+                      <div className="text-[10px] text-text-secondary truncate">
+                        Diagnostic calibration, daily workspace, coding telemetry &amp; resume checks
+                      </div>
+                    </div>
+                    <Link
+                      to="/dashboard"
+                      className="hidden sm:inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-surface border border-border text-[11px] font-semibold text-primary-600 dark:text-primary-400 hover:border-primary-500/40 shrink-0"
+                    >
+                      <span>Preview</span>
+                      <ArrowRight className="w-3 h-3" />
+                    </Link>
+                  </div>
+
+                  {/* Subtle 5-Stage Preparation Journey Indicator Strip */}
+                  <div
+                    className="grid grid-cols-5 gap-1.5"
+                    aria-label="Five stages of placement readiness"
+                  >
+                    {JOURNEY_PILLS.map((st, idx) => {
+                      const Icon = st.icon;
+                      return (
+                        <div
+                          key={st.label}
+                          className={`px-2 py-2 rounded-xl border text-left ${
+                            idx === 4
+                              ? "bg-primary-500/10 border-primary-500/35 text-text-primary"
+                              : "bg-surface-2 border-border text-text-secondary"
+                          }`}
+                        >
+                          <div className="flex items-center justify-between text-[9px] font-mono opacity-80">
+                            <span>{st.step}</span>
+                            <Icon className={`w-3 h-3 ${idx === 4 ? "text-primary-600 dark:text-primary-400" : ""}`} />
+                          </div>
+                          <div className="text-[10px] font-bold text-text-primary truncate mt-0.5">
+                            {st.label}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           </motion.div>
-
         </div>
       </div>
     </section>

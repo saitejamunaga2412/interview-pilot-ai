@@ -15,14 +15,14 @@ function CompetitiveProfilesForm({ formData, onChange, errors }) {
 
   return (
     <div className="space-y-4 mt-8">
-      <h3 className="text-sm font-bold text-gray-800 uppercase tracking-wider mb-4 border-b border-gray-100 pb-2">
-        Online Profiles & Competitive Programming
+      <h3 className="text-sm font-bold text-text-primary uppercase tracking-wider mb-4 border-b border-border pb-2">
+        Online Profiles &amp; Competitive Programming
       </h3>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
         {urlInputs.map((input) => (
           <div key={input.key}>
-            <label className="block text-xs font-semibold text-gray-500 uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
+            <label className="block text-xs font-semibold text-text-secondary uppercase tracking-wider mb-1.5 flex items-center gap-1.5">
               <input.icon className="w-3.5 h-3.5" />
               {input.label}
             </label>
@@ -31,14 +31,14 @@ function CompetitiveProfilesForm({ formData, onChange, errors }) {
               value={formData.career?.[input.key] || formData?.[input.key] || ""}
               onChange={(e) => onChange(input.key, e.target.value)}
               placeholder={input.placeholder}
-              className={`w-full border rounded-xl px-4 py-2.5 text-sm focus:outline-none transition ${
+              className={`w-full border rounded-xl px-4 py-2.5 text-sm bg-surface text-text-primary placeholder:text-text-muted focus:outline-none transition ${
                 errors[input.key]
-                  ? "border-red-300 focus:border-red-400 bg-red-50/10"
-                  : "border-gray-200 focus:border-indigo-400"
+                  ? "border-rose-500 focus:border-rose-500 bg-rose-500/5"
+                  : "border-border focus:border-primary-500"
               }`}
             />
             {errors[input.key] && (
-              <p className="text-xs text-red-500 font-medium mt-1">{errors[input.key]}</p>
+              <p className="text-xs text-rose-600 dark:text-rose-400 font-medium mt-1">{errors[input.key]}</p>
             )}
           </div>
         ))}

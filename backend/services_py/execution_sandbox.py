@@ -12,9 +12,6 @@ Provides:
 import os
 import sys
 import json
-import shutil
-import tempfile
-import subprocess
 import threading
 from typing import Dict, Any, List, Optional
 from core.config import settings
@@ -207,7 +204,7 @@ class ExecutionSandbox:
     _SEMAPHORE = threading.Semaphore(5)  # Bound concurrent local runner processes
 
     @classmethod
-    def execute_simulation_code(
+    async def execute_simulation_code(
         cls,
         code: str,
         language_id: int = 71,
@@ -215,10 +212,9 @@ class ExecutionSandbox:
         timeout_seconds: float = 1.5
     ) -> Dict[str, Any]:
         """
-        Executes code adhering strictly to production fail-closed security rules:
-        1. If in production and Judge0 is unconfigured/unavailable: Fail closed (Execution Unavailable).
-        2. If non-Python language (C++, Java, JS): Delegate to Judge0 or return Execution Unavailable.
-        3. If in development/test: Use local separate-process runner with Windows Job Objects or POSIX groups.
+        Executes simulation code exclusively through the isolated asynchronous Judge0 service.
+        Never executes arbitrary student-submitted code on the application host via subprocess.Popen.
+        Returns a structured Execution Unavailable response when Judge0 is unconfigured or fails.
         """
         from services_py.judge0_service import judge0_service
 
@@ -247,193 +243,151 @@ class ExecutionSandbox:
                 "stderr": "Default starter template submitted without changes."
             }
 
-        # ── 2. Production Fail-Closed Enforcement (Part A3) ───────────────────
-        if is_production_mode():
-            if not judge0_service.is_configured or not getattr(settings, "JUDGE0_API_KEY", "").strip():
-                # Production MUST NOT silently fall back to weaker local subprocess execution
-                return {
-                    "status": "Execution Unavailable",
-                    "passedCount": 0,
-                    "totalTests": len(test_cases),
-                    "score": 0,
-                    "isUnavailable": True,
-                    "stderr": "Production code execution service (Judge0) is not configured with required credentials. Local subprocess execution is strictly disabled in production for security.",
-                    "testResults": []
-                }
-            
-            # When Judge0 is configured with credentials in production, probe health or fail-closed
-            try:
-                import httpx
-                headers = judge0_service.get_headers()
-                with httpx.Client(timeout=10.0) as client:
-                    resp = client.get(f"{judge0_service.base_url}/about", headers=headers)
-                    if resp.status_code != 200:
-                        raise RuntimeError(f"Judge0 health check returned HTTP {resp.status_code}")
-                # Fail-closed: Never fall back to local execution in production
-                return {
-                    "status": "Execution Unavailable",
-                    "passedCount": 0,
-                    "totalTests": len(test_cases),
-                    "score": 0,
-                    "isUnavailable": True,
-                    "stderr": "Production code execution requires remote cluster dispatch. Local subprocess execution is strictly disabled in production for security.",
-                    "testResults": []
-                }
-            except Exception as j_err:
-                # Fail-closed: Never fall back to local execution in production
-                return {
-                    "status": "Execution Unavailable",
-                    "passedCount": 0,
-                    "totalTests": len(test_cases),
-                    "score": 0,
-                    "isUnavailable": True,
-                    "stderr": f"Secure execution service (Judge0) is unavailable in production: {redact_secrets(j_err)}. Local execution fallback is disabled in production.",
-                    "testResults": []
-                }
+        if len(code.encode("utf-8")) > 65536:
+            return {
+                "status": "Compilation Error",
+                "passedCount": 0,
+                "totalTests": len(test_cases),
+                "score": 0,
+                "stderr": "Source code exceeds maximum allowed size of 64 KB.",
+                "testResults": []
+            }
 
-        # ── 3. Multi-Language Handling (Part D) ────────────────────────────────
-        # Python 3 is language_id == 71. Other languages require Judge0 compiler infrastructure.
-        if language_id != 71:
-            lang_names = {63: "JavaScript (Node.js)", 62: "Java", 54: "C++", 50: "C", 74: "TypeScript"}
-            target_name = lang_names.get(language_id, f"Language ID {language_id}")
-            # Local runner is strictly a Python 3 isolated runner; non-Python execution requires Judge0
-            if not judge0_service.is_configured or not getattr(settings, "JUDGE0_API_KEY", "").strip():
-                return {
-                    "status": "Execution Unavailable",
-                    "passedCount": 0,
-                    "totalTests": len(test_cases),
-                    "score": 0,
-                    "isUnavailable": True,
-                    "stderr": f"Multi-language execution for {target_name} requires the Judge0 execution service with valid credentials. Real execution is unavailable in this environment.",
-                    "testResults": []
-                }
+        # ── 2. Judge0 Configuration Check (Fail Closed, No Host Subprocess) ──
+        if not judge0_service.is_configured:
             return {
                 "status": "Execution Unavailable",
                 "passedCount": 0,
                 "totalTests": len(test_cases),
                 "score": 0,
                 "isUnavailable": True,
-                "stderr": f"Multi-language execution for {target_name} requires active Judge0 cluster connectivity. Real execution is unavailable in this environment.",
+                "stderr": "Code execution service (Judge0) is not configured. Local host subprocess execution is disabled for security.",
                 "testResults": []
             }
 
-        # ── 4. Pre-execution static syntax verification (Python only) ─────────
-        if language_id == 71:
-            try:
-                compile(code, "<submission>", "exec")
-            except SyntaxError as se:
-                return {
-                    "status": "Compilation Error",
-                    "passedCount": 0,
-                    "totalTests": len(test_cases),
-                    "score": 0,
-                    "stderr": f"SyntaxError: {se}",
-                    "testResults": []
-                }
+        # ── 3. Build Test Harness & Dispatch via Async Judge0 Service ─────────
+        lang_map = {71: "python", 63: "javascript", 62: "java", 54: "cpp", 50: "c", 74: "typescript"}
+        target_lang = lang_map.get(language_id, str(language_id))
 
-        # ── 5. Isolated Subprocess Runner (Development / Test Mode) ───────────
-        with cls._SEMAPHORE:
-            temp_dir = tempfile.mkdtemp(prefix="ip_exec_")
-            clean_env = {
-                "SYSTEMROOT": os.environ.get("SYSTEMROOT", "C:\\Windows"),
-                "PATH": os.environ.get("PATH", ""),
-                "PYTHONPATH": "",
-                "PYTHONUNBUFFERED": "1",
-                "TEMP": temp_dir,
-                "TMP": temp_dir,
+        if language_id == 71:
+            harness_cases = [{"nums": tc["nums"], "expected": tc["expected"], "isHidden": tc["isHidden"]} for tc in test_cases]
+            dispatch_code = (
+                f"{code}\n\n"
+                "import json as _ip_json\n"
+                f"_ip_cases = _ip_json.loads({json.dumps(json.dumps(harness_cases))})\n"
+                "_ip_out = []\n"
+                "for _ip_tc in _ip_cases:\n"
+                "    _ip_actual = max_product_subarray(list(_ip_tc['nums']))\n"
+                "    _ip_out.append({'passed': _ip_actual == _ip_tc['expected'], 'actual': _ip_actual})\n"
+                "print('__IP_SIM_JSON__:' + _ip_json.dumps(_ip_out))\n"
+            )
+        else:
+            dispatch_code = code
+
+        try:
+            j_res = await judge0_service.execute(dispatch_code, target_lang, stdin="")
+        except Exception as err:
+            return {
+                "status": "Execution Unavailable",
+                "passedCount": 0,
+                "totalTests": len(test_cases),
+                "score": 0,
+                "isUnavailable": True,
+                "stderr": f"Execution service (Judge0) failed: {redact_secrets(err)}",
+                "testResults": []
             }
 
-            payload = json.dumps({
-                "code": code,
-                "test_cases": test_cases
+        j_status = j_res.get("status", "")
+        j_status_id = j_res.get("statusId")
+        if j_status == "Execution Unavailable" or j_status_id == -1:
+            return {
+                "status": "Execution Unavailable",
+                "passedCount": 0,
+                "totalTests": len(test_cases),
+                "score": 0,
+                "isUnavailable": True,
+                "stderr": redact_secrets(j_res.get("stderr") or "Judge0 execution service is unavailable."),
+                "testResults": []
+            }
+
+        if j_status == "Compilation Error" or j_status_id == 6:
+            return {
+                "status": "Compilation Error",
+                "passedCount": 0,
+                "totalTests": len(test_cases),
+                "score": 0,
+                "stderr": redact_secrets(j_res.get("compile_output") or j_res.get("stderr") or "Compilation Error"),
+                "testResults": []
+            }
+
+        if j_status == "Time Limit Exceeded" or j_status_id == 5:
+            return {
+                "status": "Time Limit Exceeded",
+                "passedCount": 0,
+                "totalTests": len(test_cases),
+                "score": 0,
+                "stderr": redact_secrets(j_res.get("stderr") or f"Execution timed out (Time Limit Exceeded - {timeout_seconds}s limit)"),
+                "testResults": []
+            }
+
+        if j_status != "Accepted" and j_status_id != 3:
+            return {
+                "status": "Runtime Error" if "Runtime" in str(j_status) else "Wrong Answer",
+                "passedCount": 0,
+                "totalTests": len(test_cases),
+                "score": 0,
+                "stderr": redact_secrets(j_res.get("stderr") or str(j_status or "Execution failed")),
+                "testResults": []
+            }
+
+        stdout_text = (j_res.get("stdout") or "")[:65536]
+        marker = "__IP_SIM_JSON__:"
+        parsed_rows = None
+        for line in reversed(stdout_text.splitlines()):
+            if line.startswith(marker):
+                try:
+                    parsed_rows = json.loads(line[len(marker):])
+                except Exception:
+                    parsed_rows = None
+                break
+
+        if not isinstance(parsed_rows, list) or len(parsed_rows) != len(test_cases):
+            return {
+                "status": "Runtime Error",
+                "passedCount": 0,
+                "totalTests": len(test_cases),
+                "score": 0,
+                "stderr": "Judge0 did not return structured simulation test results.",
+                "testResults": []
+            }
+
+        passed_count = 0
+        masked_results: List[Dict[str, Any]] = []
+        for idx, (tc, row) in enumerate(zip(test_cases, parsed_rows)):
+            is_passed = bool(row.get("passed")) if isinstance(row, dict) else False
+            if is_passed:
+                passed_count += 1
+            is_hidden = bool(tc.get("isHidden"))
+            masked_results.append({
+                "index": idx,
+                "isHidden": is_hidden,
+                "passed": is_passed,
+                "input": None if is_hidden else tc.get("nums"),
+                "expected": None if is_hidden else tc.get("expected"),
+                "actual": None if is_hidden else (row.get("actual") if isinstance(row, dict) else None),
             })
 
-            proc = None
-            job_handle = None
-
-            try:
-                # Windows Job Object initialization
-                if sys.platform == "win32":
-                    job_handle = _create_windows_job_object(memory_limit_bytes=128 * 1024 * 1024)
-
-                proc = subprocess.Popen(
-                    [sys.executable, cls.RUNNER_PATH],
-                    stdin=subprocess.PIPE,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE,
-                    cwd=temp_dir,
-                    env=clean_env,
-                    text=True
-                )
-
-                if job_handle and proc._handle:
-                    _assign_process_to_job(job_handle, proc._handle)
-
-                stdout_data, stderr_data = proc.communicate(input=payload, timeout=timeout_seconds)
-
-                # Cap received stdout / stderr to 64 KB max
-                stdout_data = (stdout_data or "")[:65536]
-                stderr_data = (stderr_data or "")[:65536]
-
-                if proc.returncode != 0:
-                    err_msg = stderr_data.strip() or f"Process terminated with exit code {proc.returncode}"
-                    if "Memory limit" in err_msg or "MemoryError" in err_msg or proc.returncode in (3221225477, -9):
-                        err_msg = "Resource limit exceeded: Process exceeded memory limit (128 MB)"
-                    return {
-                        "status": "Runtime Error",
-                        "passedCount": 0,
-                        "totalTests": len(test_cases),
-                        "score": 0,
-                        "stderr": err_msg,
-                        "testResults": []
-                    }
-
-                try:
-                    res = json.loads(stdout_data.strip())
-                    return res
-                except Exception as pe:
-                    return {
-                        "status": "Runtime Error",
-                        "passedCount": 0,
-                        "totalTests": len(test_cases),
-                        "score": 0,
-                        "stderr": f"Failed to parse sandbox output: {redact_secrets(pe)}",
-                        "testResults": []
-                    }
-
-            except subprocess.TimeoutExpired:
-                # Hard process-tree kill via Job Object on Windows
-                if job_handle:
-                    _terminate_and_close_job(job_handle)
-                    job_handle = None
-                elif proc:
-                    try:
-                        proc.kill()
-                        proc.wait(timeout=1.0)
-                    except Exception:
-                        pass
-
-                return {
-                    "status": "Time Limit Exceeded",
-                    "passedCount": 0,
-                    "totalTests": len(test_cases),
-                    "score": 0,
-                    "stderr": f"Execution timed out (Time Limit Exceeded - {timeout_seconds}s limit)",
-                    "testResults": []
-                }
-            except Exception as e:
-                return {
-                    "status": "Runtime Error",
-                    "passedCount": 0,
-                    "totalTests": len(test_cases),
-                    "score": 0,
-                    "stderr": f"Execution error: {redact_secrets(e)}",
-                    "testResults": []
-                }
-            finally:
-                if job_handle:
-                    _terminate_and_close_job(job_handle)
-                shutil.rmtree(temp_dir, ignore_errors=True)
+        total = len(test_cases)
+        score = round((passed_count / total) * 100) if total > 0 else 0
+        final_status = "Accepted" if passed_count == total else ("Partially Correct" if passed_count > 0 else "Wrong Answer")
+        return {
+            "status": final_status,
+            "passedCount": passed_count,
+            "totalTests": total,
+            "score": score,
+            "stderr": redact_secrets(j_res.get("stderr") or ""),
+            "testResults": masked_results,
+        }
 
 
 execution_sandbox = ExecutionSandbox()

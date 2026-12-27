@@ -104,7 +104,7 @@ Judge0 Remote Execution Engine
 Run the complete automated pytest suite:
 ```bash
 cd backend
-pytest -v tests_py/test_api_endpoints.py
+pytest -v
 ```
 
 ### Production Build
@@ -113,6 +113,55 @@ Verify the frontend production bundle:
 cd frontend
 npm run build
 ```
+
+---
+
+## 🔒 Deployment & Same-Origin API Architecture (Stage 6.4)
+
+### Topology & First-Party Proxy
+InterviewPilot AI uses a first-party same-origin reverse proxy to decouple authentication from cross-site cookie restrictions:
+- **Local Development**: The Vite dev server (`http://localhost:5173`) proxies `/api/*` to the FastAPI backend (`http://localhost:5000/api/*`). The browser communicates 100% same-origin.
+- **Production (Vercel + Render)**: Vercel routes `/api/:match*` directly to Render (`https://interviewpilot-api.onrender.com/api/:match*`). The browser communicates only with `https://<frontend-origin>/api`, converting all API exchanges and cookies to first-party same-site (`SameSite=Lax; Secure=True`).
+
+### Deployment Environment Variables
+- **Frontend (Vercel)**:
+  - `VITE_API_URL=/api` (Relative path routing all frontend API calls through Vercel's proxy rewrite)
+- **Backend (Render)**:
+  - `FRONTEND_URL=https://your-app.vercel.app` (Allowed origin for CORS and CSRF validation)
+  - `GOOGLE_REDIRECT_URI=https://your-app.vercel.app/api/auth/google/callback` (Must match Google Cloud Console)
+  - `TRUST_PROXY_HEADERS=true` (Required behind Vercel/Render reverse proxies)
+  - `ENVIRONMENT=production`
+  - `MONGO_URI=mongodb+srv://...`
+  - `JWT_SECRET=your_production_jwt_secret`
+
+### Google OAuth 2.0 / OpenID Connect Setup
+1. **Google Cloud Console Credentials**:
+   - Navigate to [Google Cloud Console](https://console.cloud.google.com/) -> **APIs & Services** -> **Credentials**.
+   - Click **Create Credentials** -> **OAuth client ID**.
+   - Application Type: **Web application**.
+   - Name: `InterviewPilot AI Local Dev` (or preferred name).
+   - **Authorized JavaScript origins**:
+     - `http://localhost:5173` (for local development via Vite)
+     - `https://your-app.vercel.app` (for production frontend)
+   - **Authorized redirect URIs**:
+     - `http://localhost:5173/api/auth/google/callback` (Local development via Vite proxy)
+     - `https://your-app.vercel.app/api/auth/google/callback` (Production via Vercel rewrite)
+2. **Backend Environment Variables (`backend/.env`)**:
+   ```bash
+   GOOGLE_CLIENT_ID=your_client_id.apps.googleusercontent.com
+   GOOGLE_CLIENT_SECRET=your_client_secret
+   GOOGLE_REDIRECT_URI=http://localhost:5173/api/auth/google/callback
+   ```
+3. **Restarting Servers**:
+   - After updating `backend/.env`, restart the backend server so new credentials take effect:
+     ```powershell
+     # In PowerShell:
+     & "D:\Interview-Pilot-AI\.venv\Scripts\python.exe" -m uvicorn main:app --host 0.0.0.0 --port 5000 --reload
+     ```
+   - Restart the Vite frontend dev server to ensure clean proxy initialization:
+     ```powershell
+     npm run dev --prefix frontend
+     ```
 
 ---
 

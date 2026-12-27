@@ -203,10 +203,10 @@ async def global_exception_handler(request: Request, exc: Exception):
         content={"success": False, "message": safe_message}
     )
 
-# Static file serving for uploads (photos & resumes)
+# Private media serving is enforced through authenticated /api/profile/media/{category}/{filename}
+# (public /uploads static mount removed for FILE-02 privacy).
 uploads_dir = Path(settings.UPLOAD_DIR)
 uploads_dir.mkdir(parents=True, exist_ok=True)
-app.mount("/uploads", StaticFiles(directory=str(uploads_dir)), name="uploads")
 
 # Mount all routers
 app.include_router(auth_router)

@@ -28,13 +28,13 @@ function HistoryStats({
       {stats.map((item) => (
         <div
           key={item.title}
-          className="bg-white rounded-xl shadow border p-5 text-center"
+          className="bg-surface rounded-xl shadow-sm border border-border p-5 text-center"
         >
-          <p className="text-sm text-gray-500">
+          <p className="text-sm text-text-secondary">
             {item.title}
           </p>
 
-          <h3 className="text-2xl font-bold text-indigo-600 mt-2">
+          <h3 className="text-2xl font-bold text-primary-600 dark:text-primary-400 mt-2">
             {item.value}
           </h3>
         </div>

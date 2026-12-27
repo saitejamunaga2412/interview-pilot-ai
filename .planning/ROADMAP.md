@@ -99,6 +99,7 @@ Plans:
   2. Automated regression suites clearly distinguish backend API tests (`pytest` under `interview_ai_test`, run in CI), frontend component/integration tests (`vitest` + RTL, run in CI), and local browser-based journey tests (Playwright run locally; Playwright CI remains deferred to v2), covering all existing Interview-Pilot-AI user journeys (registration/login/logout/password recovery, profile & photo management, Learning Hub, Coding Arena, SQL learning & simulation, aptitude, assessments, resume ATS/download, mock interviews, company prep & Career Advisor, Mistake Book & analytics, and Reviewer/Admin RBAC) while preserving API contracts.
   3. `frontend/` passes ESLint, Vitest + React Testing Library tests (including `FIX-04` `ProfileHeader.jsx` avatar fallback state regression tests, `api.js` interceptors, `AuthContext` login/logout, and core hooks), and `npm run build`.
   4. Confirmed generated artifacts (`debug.log` and orphaned test uploads in `backend/uploads/`) are removed without deleting real user/project files, `backend/requirements.txt` explicitly pins `python-dotenv` alongside a pinned lockfile, and `.github/workflows/ci.yml` runs lint, `vitest`, `npm run build`, and `pytest` cleanly on push and PR.
+  5. *(Deferred UAT finding)* Regression tests and data-consistency fixes investigate and reconcile the `companyTags` vs `companies` and `questions` vs `problems` schema mismatch between `backend/services_py/coding_service.py` and `backend/services_py/company_service.py` (with Coding Arena & Company Preparation empty-directory coverage).
 **Plans**: TBD
 **UI hint**: yes
 
@@ -110,7 +111,23 @@ Plans:
   1. The MongoDB index CLI script provides strictly read-only `--verify` mode and non-mutating `--dry-run` mode, requires BOTH an explicit `--apply` flag and an explicit target database (`--db <name>`, never defaulting to `interview_ai`) before creating any index, never drops existing indexes automatically, preserves `interview_ai_test` protections, and keeps production database changes prohibited without separate explicit authorization.
   2. `docs/DEPLOYMENT_AND_RECOVERY.md` provides accurate, end-to-end Vercel, Render, and MongoDB Atlas configuration, `UPLOAD_DIR` persistence notes, and index verification procedures.
   3. A read-only staging/deployment check verifies `/api/health`, Vercel/Render proxy alignment, and Atlas index readiness without altering env vars, DNS, or production databases—or documents an exact manual verification checklist if no staging target is configured.
+  4. *(Deferred UAT finding)* A safe, explicit-target, idempotent catalogue seed CLI provisions reviewed static catalogue data (`companyprofiles`, `exampatterns`, `patterns`, `problems`, `questions`) under strict fail-closed rules:
+     - `--dry-run` is the default; database writes require an explicit `--apply` flag.
+     - `--db` is mandatory (no implicit default).
+     - Hard-reject `interview_ai` (protected) and `interview_ai_test` (reserved exclusively for `pytest`).
+     - Initially allowlist only `interview_ai_uat`; any additional staging target must be explicitly configured and approved rather than accepted merely because its name was passed via `--db`.
+     - Verify that the effective MongoDB connection targets the exact requested database; never read from, copy from, or use `interview_ai` as a seed source.
+     - Never invoke `backend/scripts/build_synthetic_catalog.py`.
 **Plans**: TBD
+
+## Deferred Findings (Phase 1 UAT Investigation — 2026-12-19)
+
+Read-only inspection of the fresh `interview_ai_uat` database confirmed that empty Coding Arena and Company Preparation screens are unseeded-database states rather than Phase 1 (`SEC-01`–`SEC-06`) regressions:
+
+- **Coding Arena (`0` challenges):** `questions` has `0` documents and `patterns`/`problems` collections do not exist in `interview_ai_uat`. `GET /api/coding/problems` and `GET /api/coding/patterns` correctly return `[]`.
+- **Company Preparation (`0 of 0` companies, incl. Infosys):** `companyprofiles` and `exampatterns` collections do not exist in `interview_ai_uat`. `GET /api/company/all` and client-side filtering in `frontend/src/pages/company/CompanyList.jsx` correctly return/display `0 of 0`.
+- **Secondary schema inconsistency (routed to Phase 5):** `backend/services_py/coding_service.py` reads coding challenges from `questions` (filtering company by `companyTags`), whereas `backend/services_py/company_service.py` counts coding problems from `problems` (`companies` field) and `questions` (`companies` field).
+- **Catalogue seeding guardrail (routed to Phase 6):** Use reviewed static catalogue files (e.g., `backend/scripts/data/company.json` and curated static problem/pattern data). Enforce `--dry-run` default, mandatory `--db`, explicit `--apply`, hard-reject `interview_ai` and `interview_ai_test`, initial allowlist `interview_ai_uat` only (additional staging targets require explicit configuration and approval), verify the effective connection targets the exact requested database, never read from/copy from/seed/modify `interview_ai`, and never run `backend/scripts/build_synthetic_catalog.py` (it directly connects to `interview_ai`).
 
 ## Progress
 

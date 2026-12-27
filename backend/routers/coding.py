@@ -76,13 +76,28 @@ async def get_user_submissions(problemId: Optional[str] = None, current_user: Di
 
 @router.post("/hint")
 async def get_hint(payload: Dict[str, Any], current_user: Dict[str, Any] = Depends(get_current_user)):
-    return {
-        "success": True,
-        "data": {
-            "hint": "Analyze potential edge cases such as empty input arrays or boundary numbers.",
-            "hintLevel": payload.get("hintLevel", 1)
+    user_id = current_user["id"]
+    hint_level = payload["hintLevel"] if "hintLevel" in payload else payload.get("hint_level", 1)
+    try:
+        res = await coding_service.generate_hint(
+            user_id=user_id,
+            problem_id=payload.get("problemId"),
+            slug=payload.get("slug"),
+            hint_level=hint_level,
+            code=payload.get("code", ""),
+            language=payload.get("language", "python"),
+        )
+        return {
+            "success": True,
+            "data": res,
         }
-    }
+    except ValueError as e:
+        msg = str(e)
+        status_code = 404 if "not found" in msg.lower() else 400
+        raise HTTPException(
+            status_code=status_code,
+            detail={"success": False, "message": msg},
+        )
 
 @router.post("/submit")
 @router.post("/submissions")

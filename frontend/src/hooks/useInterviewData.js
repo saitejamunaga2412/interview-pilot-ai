@@ -5,6 +5,7 @@ import API from "../services/api";
 export function useInterviewData() {
   const [role, setRole] = useState("");
   const [level, setLevel] = useState("");
+  const [company, setCompany] = useState("");
   const [questions, setQuestions] = useState([]);
   const [answers, setAnswers] = useState({});
   const [results, setResults] = useState({});
@@ -48,6 +49,7 @@ export function useInterviewData() {
       setSessionId(sid);
       setRole(sessionData.role);
       setLevel(sessionData.level);
+      if (sessionData.company) setCompany(sessionData.company);
       setIsTimedInterview(sessionData.isTimedInterview || false);
       if (sessionData.duration) setDuration(sessionData.duration);
       setQuestions(sessionData.questions || []);
@@ -75,9 +77,10 @@ export function useInterviewData() {
           // Identify precise index using q.questionIndex or matching question text
           let matchedIdx = q.questionIndex;
           if (matchedIdx === undefined || matchedIdx === null || matchedIdx < 0) {
-            matchedIdx = sessQuestions.findIndex(
-              (sq) => sq.trim() === (q.question || "").trim()
-            );
+            matchedIdx = sessQuestions.findIndex((sq) => {
+              const sqText = typeof sq === "string" ? sq : (sq?.questionText || sq?.title || "");
+              return sqText.trim() === (q.question || "").trim();
+            });
           }
           if (matchedIdx === -1) matchedIdx = rawIdx;
 
@@ -122,6 +125,11 @@ export function useInterviewData() {
     const roleParam = searchParams.get("role");
     if (roleParam) {
       setRole(roleParam);
+    }
+
+    const companyParam = searchParams.get("company");
+    if (companyParam) {
+      setCompany(companyParam);
     }
     
     const sessionIdParam = searchParams.get("session");
@@ -186,11 +194,36 @@ export function useInterviewData() {
       return;
     }
 
+    // Validation: Require selection for all single_choice questions and verify exactly 4 options
+    for (let i = 0; i < questions.length; i++) {
+      const q = questions[i];
+      if (q && typeof q === "object" && q.responseFormat === "single_choice") {
+        if (!Array.isArray(q.options) || q.options.length !== 4) {
+          showToast("error", `Question ${i + 1} configuration error: single-choice questions require exactly 4 options.`);
+          return;
+        }
+        const chosenAnswer = (answers[i] || "").trim();
+        if (!chosenAnswer) {
+          showToast("error", `Please select an option for Question ${i + 1} before submitting.`);
+          setCurrentQuestionIndex(i);
+          return;
+        }
+        if (!q.options.includes(chosenAnswer)) {
+          showToast("error", `Selected answer for Question ${i + 1} is not one of the available options.`);
+          return;
+        }
+      }
+    }
+
     try {
       setSubmitting(true);
 
       const resultEntries = await Promise.all(
         questions.map(async (question, i) => {
+          const questionText = typeof question === "string"
+            ? question
+            : (question?.questionText || question?.title || "");
+
           try {
             const res = await API.post(
               "/result/evaluate",
@@ -198,7 +231,7 @@ export function useInterviewData() {
                 sessionId,
                 role,
                 level,
-                question,
+                question: questionText,
                 questionIndex: i,
                 answer: answers[i] ?? "",
                 submissionSource
@@ -209,6 +242,75 @@ export function useInterviewData() {
             return [i, { ...evalData, answer: evalData.answer || answers[i] || "" }];
           } catch (error) {
             console.error(`Question ${i + 1} failed`, error);
+
+            const errStatus = error.response?.status;
+            const errDetail = error.response?.data?.detail || "";
+
+            if (errStatus === 503) {
+              return [
+                i,
+                {
+                  attemptStatus: answers[i]?.trim() ? "Attempted" : "Not Attempted",
+                  status: "Service Unavailable",
+                  score: 0,
+                  feedback: errDetail || "Situational Judgement evaluation is temporarily unavailable because database integrity enforcement is not ready.",
+                  correctAnswer: "",
+                  confidenceLevel: "",
+                  knowledgeLevel: "",
+                  priorityLevel: "",
+                  performanceLevel: "",
+                  topicCategory: "",
+                  strengths: [],
+                  weaknesses: ["Database integrity enforcement is not ready."],
+                  mistakes: [],
+                  suggestions: ["Please try again later or contact the administrator."]
+                }
+              ];
+            }
+
+            if (errStatus === 409) {
+              return [
+                i,
+                {
+                  attemptStatus: "Attempted",
+                  status: "Rejected",
+                  score: 0,
+                  feedback: errDetail || "Only one attempt is permitted per Situational Judgement question per session.",
+                  correctAnswer: "",
+                  confidenceLevel: "",
+                  knowledgeLevel: "",
+                  priorityLevel: "",
+                  performanceLevel: "",
+                  topicCategory: "",
+                  strengths: [],
+                  weaknesses: ["Multiple conflicting submissions detected for single-choice scenario."],
+                  mistakes: [],
+                  suggestions: ["Complete the remaining interview questions."]
+                }
+              ];
+            }
+
+            if (errStatus === 422) {
+              return [
+                i,
+                {
+                  attemptStatus: answers[i]?.trim() ? "Attempted" : "Not Attempted",
+                  status: "Rejected",
+                  score: 0,
+                  feedback: errDetail || "Invalid submission or answer option.",
+                  correctAnswer: "",
+                  confidenceLevel: "",
+                  knowledgeLevel: "",
+                  priorityLevel: "",
+                  performanceLevel: "",
+                  topicCategory: "",
+                  strengths: [],
+                  weaknesses: [errDetail || "Invalid answer submitted."],
+                  mistakes: [],
+                  suggestions: ["Select a valid option and try again."]
+                }
+              ];
+            }
 
             return [
               i,
@@ -290,13 +392,16 @@ export function useInterviewData() {
       const q = questions[index];
       const ans = results[index]?.answer || answers[index] || "";
       if (!q || !sessionId) return;
+      const qText = typeof q === "string" ? q : (q?.questionText || q?.title || "");
+      const qId = typeof q === "object" ? (q?.id || q?._id) : undefined;
       try {
         showToast("info", `Re-evaluating question ${index + 1}...`);
         const res = await API.post("/result/evaluate", {
           sessionId,
           role,
           level,
-          question: q,
+          question: qText,
+          questionId: qId,
           questionIndex: index,
           answer: ans,
           submissionSource: "retry"
@@ -324,7 +429,7 @@ export function useInterviewData() {
     }
   }, [timeLeft, isTimedInterview, questions, submitInterview]);
 
-  const generateQuestions = async () => {
+  const generateQuestions = async (options = {}) => {
     if (!role.trim() || !level) {
       showToast("error", "Select Role and Level");
       return;
@@ -339,7 +444,9 @@ export function useInterviewData() {
           role: role.trim(),
           level,
           isTimedInterview,
-          duration
+          duration,
+          interviewMode: options.interviewMode || "technical",
+          company: options.company || company || searchParams.get("company") || undefined
         }
       );
 
@@ -418,6 +525,8 @@ export function useInterviewData() {
     setRole,
     level,
     setLevel,
+    company,
+    setCompany,
     questions,
     answers,
     setAnswers,

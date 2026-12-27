@@ -41,7 +41,7 @@ export default function ReadinessReportModal({ isOpen, onClose, reportData }) {
           initial={{ opacity: 0, scale: 0.95, y: 15 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 15 }}
-          className="bg-[#0F1629] border border-border rounded-2xl w-full max-w-3xl overflow-hidden shadow-2xl relative my-8"
+          className="bg-surface border border-border rounded-2xl w-full max-w-3xl overflow-hidden shadow-2xl relative my-8"
         >
           {/* Header */}
           <div className="p-6 border-b border-border bg-surface-2/60 flex items-center justify-between">

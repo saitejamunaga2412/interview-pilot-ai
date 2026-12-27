@@ -60,7 +60,7 @@ export default function ExamSimulationModal({ isOpen, onClose, patternId, patter
     setActiveSectionIdx(0);
     setActiveQuestionIdx(0);
     try {
-      const res = await API.post("/aptitude/simulation/start", { patternId });
+      const res = await API.post("/simulation/start", { patternId });
       const data = res.data?.data || res.data;
       setSimulationData(data);
       const firstSecTime = (data.sections?.[0]?.timeMinutes || 20) * 60;
@@ -108,7 +108,7 @@ export default function ExamSimulationModal({ isOpen, onClose, patternId, patter
         sectionIndex: data.sectionIndex || 0
       }));
 
-      const res = await API.post("/aptitude/simulation/submit", {
+      const res = await API.post("/simulation/submit", {
         patternId: simulationData.patternId,
         simulationId: simulationData.simulationId,
         answers: answersPayload

@@ -7,8 +7,8 @@ function ProtectedRoute({ children }) {
 
   if (authLoading) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-gray-50">
-        <p className="text-gray-500">Checking session...</p>
+      <div className="min-h-screen flex items-center justify-center bg-bg-base text-text-muted">
+        <p className="text-sm font-medium animate-pulse">Checking session...</p>
       </div>
     );
   }

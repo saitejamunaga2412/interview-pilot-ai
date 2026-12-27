@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="ipGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#5146E5"/>
+      <stop offset="60%" stop-color="#818CF8"/>
+      <stop offset="100%" stop-color="#35C9BD"/>
+    </linearGradient>
+    <linearGradient id="innerGlow" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.3"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <!-- Background Container -->
+  <rect width="64" height="64" rx="16" fill="#090D16"/>
+  <rect x="2" y="2" width="60" height="60" rx="14" stroke="url(#ipGrad)" stroke-width="2" stroke-opacity="0.5"/>
+  <!-- Flight Pilot Chevron & Radar Nodes -->
+  <path d="M32 12L49 22V42L32 52L15 42V22L32 12Z" stroke="url(#ipGrad)" stroke-width="2.5" stroke-linejoin="round" fill="none" opacity="0.4"/>
+  <path d="M32 17L44 24.5V39.5L32 47L20 39.5V24.5L32 17Z" fill="url(#ipGrad)" fill-opacity="0.15"/>
+  <!-- Pilot Flight Wings / Monogram -->
+  <path d="M25 24L32 18L39 24L32 30L25 24Z" fill="#35C9BD"/>
+  <path d="M32 30V44" stroke="#818CF8" stroke-width="3" stroke-linecap="round"/>
+  <path d="M22 36L32 44L42 36" stroke="#FFFFFF" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- Core Intelligence Node -->
+  <circle cx="32" cy="30" r="3" fill="#FFFFFF"/>
+</svg>

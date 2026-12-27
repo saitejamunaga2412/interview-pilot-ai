@@ -2,7 +2,13 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from fastapi.responses import Response
 from typing import Dict, Any, Optional
 from core.security import get_current_user
-from services_py.interview_service import interview_service
+from services_py.interview_service import (
+    interview_service,
+    SJTValidationError,
+    SJTAttemptConflictError,
+    SessionNotFoundError,
+    SJTIndexUnavailableError
+)
 
 interview_router = APIRouter(tags=["AI Interview Studio"])
 result_router = APIRouter(prefix="/api/result", tags=["Interview Results"])
@@ -17,7 +23,8 @@ async def generate_questions(payload: Dict[str, Any], current_user: Dict[str, An
         is_timed=payload.get("isTimedInterview", False),
         duration=payload.get("duration", 30),
         interview_mode=payload.get("interviewMode", "technical"),
-        use_resume=payload.get("useResume", False)
+        use_resume=payload.get("useResume", False),
+        company=payload.get("company") or payload.get("companyName")
     )
     return {
         "success": True,
@@ -47,12 +54,43 @@ async def get_roles():
 @result_router.post("/evaluate")
 async def evaluate_answer(payload: Dict[str, Any], current_user: Dict[str, Any] = Depends(get_current_user)):
     user_id = current_user["id"]
-    res = await interview_service.evaluate_answer(user_id, payload)
-    return {
-        "success": True,
-        "message": "Answer evaluated successfully",
-        "data": res
-    }
+    try:
+        res = await interview_service.evaluate_answer(user_id, payload)
+        return {
+            "success": True,
+            "message": "Answer evaluated successfully",
+            "data": res
+        }
+    except SJTIndexUnavailableError as ie:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail={"success": False, "message": str(ie), "error": "ServiceUnavailable"}
+        )
+    except SJTAttemptConflictError as ce:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail={"success": False, "message": str(ce), "error": "AttemptAlreadyCompleted"}
+        )
+    except SJTValidationError as ve:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"success": False, "message": str(ve), "error": "UnprocessableEntity"}
+        )
+    except SessionNotFoundError as se:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail={"success": False, "message": str(se), "error": "SessionNotFound"}
+        )
+    except PermissionError as pe:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"success": False, "message": str(pe), "error": "Forbidden"}
+        )
+    except ValueError as ve:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            detail={"success": False, "message": str(ve), "error": "ValidationError"}
+        )
 
 @result_router.get("/history")
 async def get_history(current_user: Dict[str, Any] = Depends(get_current_user)):
@@ -107,14 +145,13 @@ async def clear_history(current_user: Dict[str, Any] = Depends(get_current_user)
 
 @result_router.get("/insights")
 async def get_insights(current_user: Dict[str, Any] = Depends(get_current_user)):
+    from services_py.dashboard_service import dashboard_service
+    user_id = current_user["id"]
+    insights = await dashboard_service.get_user_result_insights(user_id)
     return {
         "success": True,
         "message": "Insights retrieved successfully",
-        "data": {
-            "strengths": ["Structured technical communication", "Direct problem-solving"],
-            "growthAreas": ["Add quantifiable metrics to STAR examples"],
-            "completionRate": "100%"
-        }
+        "data": insights
     }
 
 @result_router.get("/report/{session_id}")

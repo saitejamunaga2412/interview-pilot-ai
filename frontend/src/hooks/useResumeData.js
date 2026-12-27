@@ -8,6 +8,7 @@ export function useResumeData() {
   const [resumeData, setResumeData] = useState(null);
   const [uploadedAt, setUploadedAt] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [resumeError, setResumeError] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -38,13 +39,20 @@ export function useResumeData() {
   const fetchResume = useCallback(async () => {
     try {
       setLoading(true);
+      setResumeError(null);
       const res = await API.get("/resume");
       const payload = res.data?.data;
       if (payload?.resumeData) {
         setResumeData(payload.resumeData);
         setUploadedAt(payload.uploadedAt ? new Date(payload.uploadedAt) : null);
+      } else {
+        setResumeData(null);
       }
     } catch (err) {
+      if (err?.response?.status !== 404) {
+        const msg = err?.response?.data?.detail?.message || err?.response?.data?.message || "Could not load resume data right now.";
+        setResumeError(msg);
+      }
       console.error("Resume fetch notice:", err);
     } finally {
       setLoading(false);
@@ -88,12 +96,13 @@ export function useResumeData() {
 
   const navigateTo = (view, extraParams = {}) => {
     setSearchParams(prev => {
-      prev.set("view", view);
+      const next = new URLSearchParams(prev);
+      next.set("view", view);
       Object.entries(extraParams).forEach(([k, v]) => {
-        if (v) prev.set(k, v);
-        else prev.delete(k);
+        if (v) next.set(k, v);
+        else next.delete(k);
       });
-      return prev;
+      return next;
     });
   };
 
@@ -103,14 +112,10 @@ export function useResumeData() {
       return;
     }
 
-    const isPdfOrDoc =
-      file.type === "application/pdf" ||
-      file.type === "application/vnd.openxmlformats-officedocument.wordprocessingml.document" ||
-      file.name.toLowerCase().endsWith(".pdf") ||
-      file.name.toLowerCase().endsWith(".docx");
-
-    if (!isPdfOrDoc) {
-      showToast("error", "Only PDF and DOCX files are allowed.");
+    const isDocx = file.name.toLowerCase().endsWith(".docx") || file.type.includes("word") || file.type.includes("officedocument");
+    const isPdf = file.type === "application/pdf" || file.name.toLowerCase().endsWith(".pdf");
+    if (!isPdf && !isDocx) {
+      showToast("error", "Only PDF and DOCX resumes are supported.");
       return;
     }
 
@@ -137,13 +142,33 @@ export function useResumeData() {
       navigateTo("ats");
     } catch (error) {
       console.error("Resume Upload Error:", error);
-      showToast("error", error?.response?.data?.message || "Resume upload failed");
+      const errMsg = error?.response?.data?.detail?.message || error?.response?.data?.message || "Resume upload failed";
+      showToast("error", errMsg);
     } finally {
       setUploading(false);
     }
   };
 
-  const runAtsAnalysis = async (file, targetRole) => {
+  const verifyResumeFields = async (updates) => {
+    try {
+      setLoading(true);
+      const res = await API.put("/resume/verify", updates);
+      const updated = res.data?.data?.resumeData;
+      if (updated) {
+        setResumeData(updated);
+      }
+      showToast("success", "Extracted resume fields verified and saved.");
+      return updated;
+    } catch (err) {
+      const msg = err?.response?.data?.detail?.message || err?.response?.data?.message || "Failed to save verified fields.";
+      showToast("error", msg);
+      throw err;
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const runAtsAnalysis = async (file, targetRole, jobDescription = null) => {
     if (!file && !resumeData) {
       showToast("error", "Please select or upload a resume to analyze.");
       return;
@@ -161,6 +186,9 @@ export function useResumeData() {
       }
       if (targetRole) {
         formData.append("targetRole", targetRole);
+      }
+      if (jobDescription && jobDescription.trim()) {
+        formData.append("jobDescription", jobDescription.trim());
       }
 
       // Step progression animation
@@ -191,19 +219,41 @@ export function useResumeData() {
     }
   };
 
+  const deleteResume = async () => {
+    try {
+      setLoading(true);
+      await API.delete("/resume");
+      setResumeData(null);
+      setUploadedAt(null);
+      setAtsAnalysis(null);
+      showToast("success", "Resume deleted successfully.");
+      navigateTo("dashboard");
+    } catch (err) {
+      console.error("Delete resume error:", err);
+      showToast("error", err?.response?.data?.message || "Failed to delete resume.");
+    } finally {
+      setLoading(false);
+    }
+  };
+
   const activeView = searchParams.get("view") || "dashboard";
 
   return {
     resumeData,
     uploadedAt,
     loading,
+    resumeError,
     uploading,
     activeView,
     navigateTo,
     uploadResume,
+    verifyResumeFields,
+    fetchResume,
+    deleteResume,
     toast,
     // ATS specific
     atsAnalysis,
+    setAtsAnalysis,
     atsHistory,
     atsLoading,
     atsAnalyzing,

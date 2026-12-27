@@ -51,18 +51,11 @@ async def get_ai_recommendation(current_user: Dict[str, Any] = Depends(get_curre
 @router.get("/adaptive-difficulty")
 async def get_adaptive_difficulty(domain: str = "all", current_user: Dict[str, Any] = Depends(get_current_user)):
     user_id = current_user["id"]
-    weakness = await intelligence_service.get_weakness_analysis(user_id)
-    diff = "Medium"
-    if weakness.get("hasData") and weakness.get("primaryWeakness", {}).get("accuracy", 100) < 40:
-        diff = "Easy"
+    data = await dashboard_service.get_adaptive_difficulty_stats(user_id, domain=domain)
     return {
         "success": True,
         "message": "Adaptive difficulty retrieved successfully",
-        "data": {
-            "recommendedDifficulty": diff,
-            "explanation": f"Calibrated for your target trajectory based on real practice attempts.",
-            "tiers": {"Easy": {"attempts": 2, "accuracy": 100}, "Medium": {"attempts": 1, "accuracy": 100}, "Hard": {"attempts": 0, "accuracy": 0}}
-        }
+        "data": data
     }
 
 @router.get("/readiness-report")

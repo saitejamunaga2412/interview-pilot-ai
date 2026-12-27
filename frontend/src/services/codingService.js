@@ -23,8 +23,25 @@ export const codingService = {
     return res.data;
   },
 
+  getSubmissions: async (params = {}) => {
+    const query = new URLSearchParams(params).toString();
+    const url = query ? `/coding/submissions?${query}` : '/coding/submissions';
+    const res = await API.get(url);
+    return res.data;
+  },
+
   executeCode: async (problemId, code, language) => {
     const res = await API.post('/coding/execute', { problemId, code, language });
+    return res.data;
+  },
+
+  submitCode: async (problemId, code, language, idempotencyKey = null) => {
+    const payload = { problemId, code, language };
+    if (idempotencyKey) {
+      payload.idempotencyKey = idempotencyKey;
+    }
+    const headers = idempotencyKey ? { 'X-Idempotency-Key': idempotencyKey } : {};
+    const res = await API.post('/coding/submit', payload, { headers });
     return res.data;
   }
 };

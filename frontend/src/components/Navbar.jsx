@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
+import { useAuthenticatedMediaUrl } from "../utils/useAuthenticatedMedia";
 import { FaCog, FaSignOutAlt, FaUserCircle, FaBell, FaBookmark, FaStickyNote, FaTrophy } from "react-icons/fa";
 
 function Navbar() {
@@ -8,6 +9,7 @@ function Navbar() {
   const { user, logout } = useAuth();
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const { url: avatarBlobUrl } = useAuthenticatedMediaUrl(user?.profilePhoto);
   const [notifications, setNotifications] = useState([{ id: 1, text: "Welcome to InterviewPilot AI!", read: false }]);
   const dropdownRef = useRef(null);
   const notificationRef = useRef(null);
@@ -121,9 +123,9 @@ function Navbar() {
             onClick={(e) => { e.stopPropagation(); setDropdownOpen(!dropdownOpen); setNotificationsOpen(false); }}
             className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-indigo-800 transition cursor-pointer"
           >
-            {user?.profilePhoto && !user.profilePhoto.includes("default-avatar") ? (
+            {avatarBlobUrl ? (
               <img 
-                src={user.profilePhoto} 
+                src={avatarBlobUrl} 
                 alt="Avatar" 
                 className="w-8 h-8 rounded-full object-cover border-2 border-indigo-500" 
                 onError={(e) => {
@@ -135,7 +137,7 @@ function Navbar() {
               />
             ) : null}
             <div 
-              className={`w-8 h-8 rounded-full bg-indigo-500 text-white flex items-center justify-center font-bold text-sm ${user?.profilePhoto && !user.profilePhoto.includes("default-avatar") ? "hidden" : ""}`}
+              className={`w-8 h-8 rounded-full bg-indigo-500 text-white flex items-center justify-center font-bold text-sm ${avatarBlobUrl ? "hidden" : ""}`}
             >
               {getInitials(user?.name).toUpperCase()}
             </div>

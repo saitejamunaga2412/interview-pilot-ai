@@ -1,15 +1,15 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { FiEdit3, FiUser } from "react-icons/fi";
-
-const BACKEND_URL = import.meta.env.VITE_BACKEND_URL || (import.meta.env.VITE_API_URL ? import.meta.env.VITE_API_URL.replace(/\/api\/?$/, "") : "");
+import { useAuthenticatedMediaUrl } from "../../utils/useAuthenticatedMedia";
 
 function ProfileHeader({ user, showEditButton = true }) {
-  const profilePhotoUrl = user?.profilePhoto
-    ? user.profilePhoto.startsWith("http")
-      ? user.profilePhoto
-      : `${BACKEND_URL}${user.profilePhoto}`
-    : null;
+  const { url: profilePhotoUrl } = useAuthenticatedMediaUrl(user?.profilePhoto);
+  const [imgError, setImgError] = useState(false);
+
+  useEffect(() => {
+    setImgError(false);
+  }, [profilePhotoUrl]);
 
   return (
     <div className="bg-gradient-to-r from-indigo-900 to-slate-900 text-white rounded-3xl p-6 md:p-8 shadow-xl relative overflow-hidden">
@@ -20,19 +20,15 @@ function ProfileHeader({ user, showEditButton = true }) {
         {/* Profile Photo Display */}
         <div className="relative group">
           <div className="w-24 h-24 md:w-28 md:h-28 rounded-full border-4 border-white/20 bg-slate-800 flex items-center justify-center overflow-hidden shadow-lg transition duration-300 group-hover:border-indigo-400">
-            {profilePhotoUrl ? (
+            {profilePhotoUrl && !imgError ? (
               <img
                 src={profilePhotoUrl}
                 alt={user?.name || "Profile"}
                 className="w-full h-full object-cover"
-                onError={(e) => {
-                  e.target.onerror = null;
-                  e.target.style.display = "none";
-                  e.target.parentNode.innerHTML = "<span className='text-3xl text-indigo-300'>👤</span>";
-                }}
+                onError={() => setImgError(true)}
               />
             ) : (
-              <FiUser className="w-12 h-12 text-indigo-300" />
+              <FiUser className="w-12 h-12 text-indigo-300" data-testid="profile-avatar-fallback" />
             )}
           </div>
         </div>

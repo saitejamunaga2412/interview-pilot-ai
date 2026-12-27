@@ -1,5 +1,8 @@
 import API from './api';
 
+/**
+ * Knowledge Engine Service (Legacy wrapper aligning with backend learning and knowledge endpoints).
+ */
 export const knowledgeService = {
   // Global search across topics
   search: async (query) => {
@@ -7,21 +10,21 @@ export const knowledgeService = {
     return response.data;
   },
 
-  // Get full structured topic data
+  // Get full structured topic data (routes through learning engine)
   getTopic: async (topicId) => {
-    const response = await API.get(`/knowledge/topic/${topicId}`);
+    const response = await API.get(`/learning/topic/${topicId}`);
     return response.data;
   },
 
   // Update learning progress
   updateProgress: async (topicId, progressData) => {
-    const response = await API.post(`/knowledge/topic/${topicId}/progress`, progressData);
+    const response = await API.post(`/learning/progress`, { topicId, ...progressData });
     return response.data;
   },
 
-  // Get AI memory context for the user
+  // Get AI memory context for the user (routes through career-intelligence memory)
   getAIContext: async () => {
-    const response = await API.get('/knowledge/ai/context');
+    const response = await API.get('/career-intelligence/memory');
     return response.data;
   }
 };

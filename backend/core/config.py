@@ -170,24 +170,88 @@ class Settings(BaseSettings):
         return "development"
 
     def get_frontend_url(self, request=None) -> str:
+        """
+        Safely resolve the candidate frontend base URL without per-request .env disk reads.
+        Enforces strict HTTPS non-localhost allowlist in production and rejects backend ports/domains.
+        """
+        from urllib.parse import urlparse
+
+        is_prod = self.canonical_env == "production"
+        configured_urls = [u.strip().rstrip("/") for u in (self.FRONTEND_URL or "").split(",") if u.strip()]
+
+        backend_port = getattr(self, "PORT", 5000)
+        backend_indicators = {
+            f":{backend_port}",
+            "interviewpilot-backend",
+            "interview-pilot-backend",
+        }
+
+        if is_prod:
+            valid_prod_urls = []
+            for url in configured_urls:
+                p = urlparse(url)
+                if p.scheme == "https" and p.netloc and p.hostname not in ("localhost", "127.0.0.1", "0.0.0.0"):
+                    if not any(ind in p.netloc for ind in backend_indicators) and p.port != backend_port:
+                        valid_prod_urls.append(url)
+
+            if not valid_prod_urls:
+                raise RuntimeError(
+                    "[Security Configuration Error] Production environment requires a valid HTTPS FRONTEND_URL. "
+                    "Localhost or unconfigured frontend URLs are strictly forbidden in production."
+                )
+
+            if request is not None:
+                origin = request.headers.get("origin")
+                if origin and origin.startswith("https://"):
+                    orig_netloc = urlparse(origin).netloc
+                    for v_url in valid_prod_urls:
+                        if orig_netloc == urlparse(v_url).netloc:
+                            return origin.rstrip("/")
+
+                referer = request.headers.get("referer")
+                if referer and referer.startswith("https://"):
+                    try:
+                        ref_p = urlparse(referer)
+                        ref_base = f"{ref_p.scheme}://{ref_p.netloc}"
+                        for v_url in valid_prod_urls:
+                            if ref_p.netloc == urlparse(v_url).netloc:
+                                return ref_base
+                    except Exception:
+                        pass
+
+            return valid_prod_urls[0]
+
+        default_dev_urls = configured_urls or ["http://localhost:5173"]
+        default_frontend = default_dev_urls[0] if default_dev_urls else "http://localhost:5173"
+
+        p_def = urlparse(default_frontend)
+        if p_def.port == backend_port or any(ind in p_def.netloc for ind in backend_indicators):
+            default_frontend = "http://localhost:5173"
+
         if request is not None:
             origin = request.headers.get("origin")
-            referer = request.headers.get("referer")
-            if origin and any(origin.startswith(prefix) for prefix in ["http://localhost", "http://127.0.0.1", "https://"]):
-                return origin.rstrip("/")
-            if referer:
-                from urllib.parse import urlparse
-                p = urlparse(referer)
-                if p.scheme and p.netloc:
-                    return f"{p.scheme}://{p.netloc}"
+            if origin:
+                try:
+                    op = urlparse(origin)
+                    if op.scheme and op.netloc:
+                        if op.port != backend_port and not any(ind in op.netloc for ind in backend_indicators):
+                            if op.hostname in ("localhost", "127.0.0.1") or any(op.netloc == urlparse(u).netloc for u in configured_urls):
+                                return origin.rstrip("/")
+                except Exception:
+                    pass
 
-        from pathlib import Path
-        from dotenv import dotenv_values
-        env_path = BASE_DIR / ".env"
-        env_vals = dotenv_values(env_path) if env_path.exists() else {}
-        configured = env_vals.get("FRONTEND_URL") or self.FRONTEND_URL or "http://localhost:5173"
-        raw_urls = configured.split(",")
-        return raw_urls[0].strip().rstrip("/") if raw_urls else "http://localhost:5173"
+            referer = request.headers.get("referer")
+            if referer:
+                try:
+                    rp = urlparse(referer)
+                    if rp.scheme and rp.netloc:
+                        if rp.port != backend_port and not any(ind in rp.netloc for ind in backend_indicators):
+                            if rp.hostname in ("localhost", "127.0.0.1") or any(rp.netloc == urlparse(u).netloc for u in configured_urls):
+                                return f"{rp.scheme}://{rp.netloc}"
+                except Exception:
+                    pass
+
+        return default_frontend
 
 settings = Settings()
 

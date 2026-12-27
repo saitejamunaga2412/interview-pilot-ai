@@ -105,7 +105,7 @@ export default function MyJourney() {
           
           {/* Left: Journey Status Context */}
           <div className="lg:col-span-7 space-y-4">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary-500/15 text-primary-300 border border-primary-500/30 text-xs font-mono font-bold">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary-500/10 text-primary-700 dark:text-primary-300 border border-primary-500/30 text-xs font-mono font-bold">
               <Sparkles className="w-3.5 h-3.5" />
               <span>Personalized Learning Path</span>
             </div>
@@ -119,16 +119,16 @@ export default function MyJourney() {
             </p>
 
             <div className="flex flex-wrap items-center gap-4 text-xs font-mono pt-2">
-              <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-2 border border-border">
-                <Target className="w-3.5 h-3.5 text-cyan-400" />
+              <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-2 border border-border text-text-secondary">
+                <Target className="w-3.5 h-3.5 text-primary-600 dark:text-cyan-400" />
                 <span>Target: <strong className="text-text-primary">{user?.targetRole || "SDE"}</strong></span>
               </div>
-              <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-2 border border-border">
-                <Flame className="w-3.5 h-3.5 text-amber-400" />
+              <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-2 border border-border text-text-secondary">
+                <Flame className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                 <span>Streak: <strong className="text-text-primary">{user?.streakDays || 1} Days</strong></span>
               </div>
-              <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-2 border border-border">
-                <TrendingUp className="w-3.5 h-3.5 text-emerald-400" />
+              <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-2 border border-border text-text-secondary">
+                <TrendingUp className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                 <span>Readiness: <strong className="text-text-primary">{readiness}%</strong></span>
               </div>
             </div>
@@ -145,7 +145,7 @@ export default function MyJourney() {
               <div className="absolute inset-0 bg-gradient-to-t from-[#080A12] via-transparent to-transparent opacity-75" />
               <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between text-xs font-mono px-3 py-1.5 rounded-lg bg-surface/90 backdrop-blur-md border border-border">
                 <span className="text-text-primary font-semibold">Active Milestone: Stage 03</span>
-                <span className="text-primary-400 font-bold">[IN PROGRESS]</span>
+                <span className="text-primary-600 dark:text-primary-400 font-bold">[IN PROGRESS]</span>
               </div>
             </div>
           </div>
@@ -157,7 +157,7 @@ export default function MyJourney() {
       <div className="space-y-4">
         <div className="flex items-center justify-between">
           <h2 className="text-lg font-bold text-text-primary flex items-center gap-2 font-display">
-            <Map className="w-4 h-4 text-cyan-400" />
+            <Map className="w-4 h-4 text-primary-600 dark:text-cyan-400" />
             <span>Milestone Progression Beam</span>
           </h2>
           <span className="text-xs font-mono text-text-muted">7 Core Stages</span>
@@ -200,7 +200,7 @@ export default function MyJourney() {
 
                     <div className="space-y-1">
                       <div className="flex items-center gap-2">
-                        <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-primary-400">
+                        <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-primary-700 dark:text-primary-400">
                           STAGE {stage.step} · {stage.phase}
                         </span>
                         <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-surface-2 text-text-muted border border-border">

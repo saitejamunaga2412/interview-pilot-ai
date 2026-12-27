@@ -612,16 +612,12 @@ Generate an objective evaluation. Return ONLY valid JSON:
 
 assessment_service = AssessmentService()
 
-def evaluate_simulation_code(code: str, language_id: int = 71, include_hidden: bool = False) -> Dict[str, Any]:
+async def evaluate_simulation_code(code: str, language_id: int = 71, include_hidden: bool = False) -> Dict[str, Any]:
     """
-    Evaluates simulation code via process-isolated ExecutionSandbox:
-    - Dedicated separate child process.
-    - Sanitized environment variables (JWT_SECRET, MONGODB_URI stripped).
-    - Network and socket blocking.
-    - Wall-clock timeout (1.5s) with immediate process termination (no thread lingering).
-    - Privacy-protected hidden testcase evaluation on final assessment.
+    Evaluates simulation code asynchronously via ExecutionSandbox / Judge0.
+    Never executes arbitrary student code via local host subprocess fallback.
     """
-    return ExecutionSandbox.execute_simulation_code(code, language_id=language_id, include_hidden=include_hidden)
+    return await ExecutionSandbox.execute_simulation_code(code, language_id=language_id, include_hidden=include_hidden)
 
 
 def evaluate_technical_rubric(answer: str, follow_up: str = "") -> Dict[str, Any]:
@@ -1183,7 +1179,7 @@ class SimulationService:
             code = data.get("code", "")
             language_id = data.get("languageId", 71)
             include_hidden = bool(data.get("includeHidden", False))
-            eval_res = evaluate_simulation_code(code, language_id, include_hidden=include_hidden)
+            eval_res = await evaluate_simulation_code(code, language_id, include_hidden=include_hidden)
             is_unavail = bool(eval_res.get("isUnavailable") or eval_res.get("status") == "Execution Unavailable")
             update_fields["rounds.coding.code"] = code
             update_fields["rounds.coding.languageId"] = language_id
@@ -1313,11 +1309,29 @@ class SimulationService:
                 )
             composite_shadow_score = max(0, min(100, composite_shadow_score))
 
-            # Aggregate token usage and monetary cost
+            # Aggregate token usage and monetary cost (snake_case primary, camelCase fallback)
             eval_list = [tech_eval, behav_eval, resume_eval]
-            prompt_tokens = sum((getattr(e, "token_usage", None) or {}).get("promptTokens", 0) for e in eval_list)
-            completion_tokens = sum((getattr(e, "token_usage", None) or {}).get("completionTokens", 0) for e in eval_list)
-            total_tokens = sum((getattr(e, "token_usage", None) or {}).get("totalTokens", 0) for e in eval_list)
+
+            def _tok_val(usage: Dict[str, Any], snake_key: str, camel_key: str) -> int:
+                val = usage.get(snake_key)
+                if val is None:
+                    val = usage.get(camel_key, 0)
+                return int(val or 0)
+
+            prompt_tokens = 0
+            completion_tokens = 0
+            total_tokens = 0
+            for e in eval_list:
+                usage = getattr(e, "token_usage", None) or {}
+                p_tok = _tok_val(usage, "prompt_tokens", "promptTokens")
+                c_tok = _tok_val(usage, "completion_tokens", "completionTokens")
+                t_tok = _tok_val(usage, "total_tokens", "totalTokens")
+                if t_tok == 0 and (p_tok > 0 or c_tok > 0):
+                    t_tok = p_tok + c_tok
+                prompt_tokens += p_tok
+                completion_tokens += c_tok
+                total_tokens += t_tok
+
             total_cost_usd = sum(getattr(e, "estimated_cost_usd", 0.0) or 0.0 for e in eval_list)
 
             # Determine composite evaluation status
@@ -1484,7 +1498,7 @@ class SimulationService:
 
         # Run or verify code evaluation against full test suite (including hidden edge cases)
         if code_body and code_body.strip():
-            eval_res = evaluate_simulation_code(code_body, lang_id, include_hidden=True)
+            eval_res = await evaluate_simulation_code(code_body, lang_id, include_hidden=True)
             if eval_res.get("isUnavailable") or eval_res.get("status") == "Execution Unavailable":
                 coding_is_unavailable = True
                 coding_score = None

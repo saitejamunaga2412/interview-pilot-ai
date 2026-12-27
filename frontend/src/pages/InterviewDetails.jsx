@@ -17,7 +17,8 @@ import {
   XCircle,
   HelpCircle,
   Printer,
-  Download
+  Download,
+  Building
 } from "lucide-react";
 import { cn } from "../utils/cn";
 
@@ -201,7 +202,7 @@ export default function InterviewDetails() {
       )}
 
       <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">
-        
+
         {/* Navigation Bar: Back Button + Action Buttons */}
         <div className="flex flex-wrap items-center justify-between gap-4">
           <button
@@ -252,6 +253,11 @@ export default function InterviewDetails() {
           <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
             <div className="space-y-2 max-w-2xl">
               <div className="flex items-center gap-2 flex-wrap">
+                {session.company && (
+                  <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-indigo-400 bg-indigo-500/10 px-2.5 py-0.5 rounded-full border border-indigo-500/20 flex items-center gap-1">
+                    <Building className="w-3 h-3" /> {session.company}
+                  </span>
+                )}
                 <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-primary-400 bg-primary-500/10 px-2.5 py-0.5 rounded-full border border-primary-500/20">
                   {session.level || "INTERVIEW"} ROUND
                 </span>
@@ -398,9 +404,9 @@ export default function InterviewDetails() {
                 <span>Recommended Study Plan</span>
               </h3>
               <div className="whitespace-pre-wrap break-words text-xs leading-relaxed text-text-secondary font-medium">
-                {typeof session.studyPlan === 'string' 
-                  ? session.studyPlan 
-                  : (Array.isArray(session.studyPlan) 
+                {typeof session.studyPlan === 'string'
+                  ? session.studyPlan
+                  : (Array.isArray(session.studyPlan)
                       ? session.studyPlan.map((p, idx) => (typeof p === 'object' ? `${idx + 1}. ${p.topic || p.title || JSON.stringify(p)}` : `${idx + 1}. ${p}`)).join('\n')
                       : JSON.stringify(session.studyPlan, null, 2))}
               </div>
@@ -421,25 +427,30 @@ export default function InterviewDetails() {
             </div>
           </div>
 
-          {questions.map((item, index) => (
-            <div key={item._id || index} className="space-y-2 text-left">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-mono font-bold text-primary-400">
-                  Question {index + 1}
-                </span>
-                {item.topicCategory && (
-                  <span className="text-[10px] font-mono text-text-muted px-2 py-0.5 rounded bg-surface-2 border border-border">
-                    {item.topicCategory}
+          {questions.map((item, index) => {
+            const qPrompt = typeof item.question === "string"
+              ? item.question
+              : (item.question?.questionText || item.question?.title || "");
+            return (
+              <div key={item._id || index} className="space-y-2 text-left">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-mono font-bold text-primary-400">
+                    Question {index + 1}
                   </span>
-                )}
+                  {item.topicCategory && (
+                    <span className="text-[10px] font-mono text-text-muted px-2 py-0.5 rounded bg-surface-2 border border-border">
+                      {item.topicCategory}
+                    </span>
+                  )}
+                </div>
+                <ResultCard
+                  question={qPrompt}
+                  answer={item.answer}
+                  result={item}
+                />
               </div>
-              <ResultCard
-                question={item.question}
-                answer={item.answer}
-                result={item}
-              />
-            </div>
-          ))}
+            );
+          })}
         </div>
 
         {/* Dedicated Print Media Styles */}

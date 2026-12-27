@@ -157,8 +157,8 @@ def test_01_upload_valid_pdf_accepted(client, user_tokens):
 
 
 def test_02_upload_docx_rejected_cleanly(client, user_tokens):
-    """2. DOCX upload is cleanly rejected with HTTP 400 and explicit message."""
-    # Synthetic DOCX zip content
+    """2. Malformed DOCX archive upload is cleanly rejected with HTTP 400 and explicit message."""
+    # Synthetic malformed DOCX zip content
     fake_docx_bytes = b"PK\x03\x04fake_docx_zip_archive_payload"
     resp = client.post(
         "/api/resume/upload",
@@ -167,7 +167,7 @@ def test_02_upload_docx_rejected_cleanly(client, user_tokens):
     )
     assert resp.status_code == 400
     msg = extract_error_msg(resp)
-    assert "DOCX format is currently not supported" in msg
+    assert "Invalid or corrupted DOCX archive." in msg
 
 
 def test_03_upload_arbitrary_zip_archive_rejected(client, user_tokens):
