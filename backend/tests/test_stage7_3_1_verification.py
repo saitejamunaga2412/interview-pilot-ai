@@ -418,7 +418,7 @@ def test_playwright_responsive_and_theme_verification(isolation_environment):
             # A. PROFILE MANAGEMENT VERIFICATION
             # -----------------------------------------------------------------
             page.goto(f"{TEST_FRONTEND_URL}/profile", wait_until="networkidle")
-            page.wait_for_selector("h1:has-text('MY PROFILE')", timeout=10000)
+            page.wait_for_selector("h1:has-text('Candidate Profile')", timeout=10000)
 
             # Check horizontal overflow
             overflow = page.evaluate("() => document.documentElement.scrollWidth > window.innerWidth")

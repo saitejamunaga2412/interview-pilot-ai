@@ -281,10 +281,10 @@ def test_journey_g_browser_company_to_roadmap(running_servers):
         page.click("text=Study Roadmap")
 
         # Step 3: Check if roadmap is present or generate it
-        page.wait_for_selector("text=Personalized AI Roadmap", timeout=15000)
+        page.wait_for_selector("text=Personalized TCS Roadmap", timeout=15000)
         page.wait_for_timeout(1000)
 
-        gen_btn = page.locator("button:has-text('Generate Dynamic Roadmap')")
+        gen_btn = page.locator("button:has-text('Generate Dynamic Plan')")
         if gen_btn.count() > 0 and page.locator("h4.font-bold").count() == 0:
             gen_btn.click()
             page.wait_for_selector("h4.font-bold", timeout=30000)
@@ -313,10 +313,10 @@ def test_journey_g_browser_company_to_roadmap(running_servers):
         page_b.goto(f"{FRONTEND_URL}/company/TCS", wait_until="domcontentloaded")
         page_b.wait_for_selector("text=Study Roadmap", timeout=15000)
         page_b.click("text=Study Roadmap")
-        page_b.wait_for_selector("text=Personalized AI Roadmap", timeout=15000)
+        page_b.wait_for_selector("text=Personalized TCS Roadmap", timeout=15000)
         page_b.wait_for_timeout(1000)
 
         # User B has not generated a roadmap, so they should see the generate button and NOT User A's phases
-        assert page_b.locator("button:has-text('Generate Dynamic Roadmap')").count() > 0
+        assert page_b.locator("button:has-text('Generate Dynamic Plan')").count() > 0
 
         browser.close()

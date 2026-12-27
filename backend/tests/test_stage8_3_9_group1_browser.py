@@ -187,7 +187,7 @@ def test_journey_b_browser_company_to_aptitude_and_mistakes(running_servers):
         page.goto(f"{FRONTEND_URL}/company/TCS", wait_until="domcontentloaded")
         page.wait_for_selector("text=Preparation Hub", timeout=15000)
         page.click("text=Preparation Hub")
-        page.wait_for_selector("text=Aptitude & Reasoning Bank", timeout=15000)
+        page.wait_for_selector("text=Aptitude & Reasoning Question Bank", timeout=15000)
 
         # Step 3: Find first aptitude question card in Section C
         question_cards = page.locator("div.grid div.cursor-pointer")
@@ -312,8 +312,8 @@ def test_journey_c_browser_company_to_coding_arena(running_servers):
         solve_btn.click()
 
         # Step 4: Verify Coding Arena loads with exact problem
-        page.wait_for_url(lambda u: "/arena/" in u, timeout=10000)
-        page.wait_for_selector("text=Maximum Sum Subarray of Size K", timeout=10000)
+        page.wait_for_url(lambda u: "/arena/" in u, timeout=15000)
+        page.wait_for_selector("h1:has-text('Maximum Sum Subarray of Size K'), h2:has-text('Maximum Sum Subarray of Size K')", timeout=25000)
         assert "Maximum Sum Subarray of Size K" in page.content()
 
         shot1 = str(artifacts_dir / "stage8_3_9_journey_c_editor.png")

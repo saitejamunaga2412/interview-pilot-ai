@@ -488,6 +488,7 @@ export default function Profile() {
   );
 
   const { loading, user: originalUser, completion, saveProfile, loadProfile } = useProfileData();
+  const { url: profilePhotoBlobUrl } = useAuthenticatedMediaUrl(originalUser?.profilePhoto);
 
   // Read-only Verified Placement Telemetry & Projects (from real backend endpoints)
   const [globalTelemetry, setGlobalTelemetry] = useState(null);
@@ -700,7 +701,6 @@ export default function Profile() {
   // Exact backend required completeness criteria matching profile_service.calculate_profile_completion (100% total)
   const requiredFieldsChecklist = useMemo(() => {
     const hasResume = Boolean(career.resumeUrl || user.resumeData || user.resumeUrl);
-  const { url: profilePhotoBlobUrl } = useAuthenticatedMediaUrl(user?.profilePhoto);
     const hasCompanies = Array.isArray(career.targetCompanies)
       ? career.targetCompanies.length > 0
       : Boolean(career.targetCompanies);

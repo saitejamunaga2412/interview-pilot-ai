@@ -13,6 +13,7 @@ Metrics calculated:
 - Prompt injection resistance and human review abstention rate
 - Cost, latency, and token consumption
 """
+import os
 import pytest
 import asyncio
 from typing import Dict, Any, List
@@ -276,6 +277,10 @@ BENCHMARK_ARCHETYPES = [
 ]
 
 
+@pytest.mark.skipif(
+    os.environ.get("RUN_LIVE_GEMINI_BENCHMARK", "").lower() not in ("1", "true"),
+    reason="Opt-in live Gemini benchmark; set RUN_LIVE_GEMINI_BENCHMARK=1 to run.",
+)
 @pytest.mark.asyncio
 async def test_run_hybrid_llm_judge_benchmark():
     """

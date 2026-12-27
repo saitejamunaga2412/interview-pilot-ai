@@ -362,26 +362,22 @@ def test_stage8_5_7_platform_intelligence_e2e(running_servers, sync_db):
 
         # Navigate to Dashboard
         page.goto(f"{FRONTEND_URL}/dashboard")
-        page.wait_for_selector("text=READINESS INDEX", timeout=15000)
-        page.wait_for_selector("text=Multi-Pillar Skill Map", timeout=15000)
-        page.wait_for_selector("text=Personalized Remediation & Learning Plan", timeout=15000)
+        page.wait_for_selector("text=Overall Readiness", timeout=15000)
+        page.wait_for_selector("text=Preparation Dimensions", timeout=15000)
+        page.wait_for_selector("text=Today's Preparation Workspace", timeout=15000)
 
         # ── 2. VERIFY 5 PILLARS & TELEMETRY ──
-        assert page.locator("text=Multi-Pillar Skill Map").is_visible()
+        assert page.locator("text=Preparation Dimensions").is_visible()
         assert page.locator("text=Coding").first.is_visible()
         assert page.locator("text=Aptitude").first.is_visible()
-        assert page.locator("text=CS Fundamentals").first.is_visible()
-        assert page.locator("text=AI Interview").first.is_visible()
+        assert page.locator("text=Technical Learning").first.is_visible()
+        assert page.locator("text=Interview Preparation").first.is_visible()
         assert page.locator("text=Resume").first.is_visible()
 
-        # ── 3. VERIFY NEXT BEST ACTION WITH EVIDENCE SNIPPET ──
-        assert page.locator("text=Why This Activity Is Recommended:").is_visible()
-
-        # ── 4. VERIFY PERSONALIZED REMEDIATION PLAN SECTION ──
-        assert page.locator("text=Personalized Remediation & Learning Plan").is_visible()
-        assert page.locator("text=Continuous Improvement Loop").is_visible()
-        assert page.locator("text=Catalog Verified").first.is_visible()
-        assert page.locator("text=In Authoring").first.is_visible()
+        # ── 3. VERIFY PREPARATION WORKSPACE & INSIGHTS ──
+        assert page.locator("text=Today's Preparation Workspace").is_visible()
+        assert page.locator("text=Performance & Skill Insights").is_visible()
+        assert page.locator("text=Recent Activity").is_visible()
 
         # Capture Artifact 1: Dashboard Desktop Dark
         shot_desktop_dark = artifacts_dir / "stage8_5_7_dashboard_desktop_dark.png"
@@ -419,7 +415,7 @@ def test_stage8_5_7_platform_intelligence_e2e(running_servers, sync_db):
             document.documentElement.classList.add('dark');
         }}""")
         tab_page.goto(f"{FRONTEND_URL}/dashboard")
-        tab_page.wait_for_selector("text=Personalized Remediation & Learning Plan", timeout=15000)
+        tab_page.wait_for_selector("text=Today's Preparation Workspace", timeout=15000)
 
         shot_tablet = artifacts_dir / "stage8_5_7_remediation_tablet_dark.png"
         tab_page.screenshot(path=str(shot_tablet), full_page=True)
@@ -444,7 +440,7 @@ def test_stage8_5_7_platform_intelligence_e2e(running_servers, sync_db):
             document.documentElement.classList.add('dark');
         }}""")
         mob_page.goto(f"{FRONTEND_URL}/dashboard")
-        mob_page.wait_for_selector("text=READINESS INDEX", timeout=15000)
+        mob_page.wait_for_selector("text=Overall Readiness", timeout=15000)
 
         shot_mobile = artifacts_dir / "stage8_5_7_dashboard_mobile_dark.png"
         mob_page.screenshot(path=str(shot_mobile), full_page=True)

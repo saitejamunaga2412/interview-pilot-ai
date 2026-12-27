@@ -120,7 +120,7 @@ def test_journey_f_valid_synthetic_pdf_upload_and_extraction(sync_db):
     assert user_doc is not None
     assert user_doc.get("resumeData") is not None
     assert user_doc["resumeData"]["name"] == "Alex Candidate"
-    assert "/uploads/resumes/" in user_doc["career"]["resumeUrl"]
+    assert "/api/profile/media/resumes/" in user_doc["career"]["resumeUrl"]
 
 
 def test_journey_f_invalid_file_signature_rejection():
@@ -380,10 +380,14 @@ def test_journey_f_safe_deletion_and_idempotency(sync_db):
     res_up = client.post("/api/resume/upload", files={"file": ("del.pdf", pdf_bytes, "application/pdf")}, headers=HEADERS_A)
     assert res_up.status_code == 200
 
+    from core.storage import extract_media_ref, storage_provider
+
     user_doc = sync_db["users"].find_one({"_id": ObjectId(USER_A_ID)})
     resume_url = user_doc["career"]["resumeUrl"]
-    saved_filename = resume_url.split("/uploads/resumes/")[-1]
-    file_on_disk = Path(settings.UPLOAD_DIR) / "resumes" / saved_filename
+    parsed_ref = extract_media_ref(resume_url)
+    assert parsed_ref is not None and parsed_ref[0] == "resumes"
+    saved_filename = parsed_ref[1]
+    file_on_disk = storage_provider.resolve_safe_path("resumes", saved_filename)
     assert file_on_disk.exists(), "File must exist on disk after upload"
 
     # 2. User A deletes resume

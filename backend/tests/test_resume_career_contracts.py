@@ -344,7 +344,7 @@ def test_12_safe_filename_handling(client, user_tokens, sync_db):
     assert saved_url is not None
     assert ".." not in saved_url
     assert "passwd" not in saved_url
-    assert saved_url.startswith("/uploads/resumes/")
+    assert saved_url.startswith("/api/profile/media/resumes/")
 
 
 def test_13_cross_user_file_access_denial(client, user_tokens):

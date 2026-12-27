@@ -298,7 +298,7 @@ def test_profile_photo_api_validations(isolation_environment):
         res_json = json.loads(resp.read().decode("utf-8"))
         assert res_json["success"] is True
         assert "profilePhoto" in res_json["data"]
-        assert res_json["data"]["profilePhoto"].startswith("/uploads/photos/")
+        assert res_json["data"]["profilePhoto"].startswith("/api/profile/media/photos/")
 
 
 def test_resume_upload_api_validations(isolation_environment):
@@ -378,8 +378,8 @@ def test_resume_upload_api_validations(isolation_environment):
         assert resp.status == 200
         res_json = json.loads(resp.read().decode("utf-8"))
         assert res_json["success"] is True
-        assert res_json["data"]["career"]["resumeUrl"].startswith("/uploads/resumes/")
-        assert res_json["data"]["resumeUrl"].startswith("/uploads/resumes/")
+        assert res_json["data"]["career"]["resumeUrl"].startswith("/api/profile/media/resumes/")
+        assert res_json["data"]["resumeUrl"].startswith("/api/profile/media/resumes/")
 
 
 def test_career_assessment_trigger_endpoint(isolation_environment):
@@ -494,7 +494,7 @@ def test_playwright_profile_management_browser_flow(isolation_environment):
 
         # Navigate to Profile page
         page.goto(f"{TEST_FRONTEND_URL}/profile", wait_until="networkidle")
-        page.wait_for_selector("h1:has-text('MY PROFILE')", timeout=10000)
+        page.wait_for_selector("h1:has-text('Candidate Profile')", timeout=10000)
 
         # Verify user name and identity
         assert "Sarah Connor" in page.content()

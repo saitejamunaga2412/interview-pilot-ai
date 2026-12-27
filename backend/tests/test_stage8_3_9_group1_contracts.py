@@ -157,6 +157,9 @@ def test_journey_c_coding_problem_resolution_by_id_and_slug(sync_db):
 
 def test_journey_c_execute_code_ephemeral(sync_db):
     """Journey C: Execute code on visible test cases never creates persistent submission or mistake."""
+    from unittest.mock import AsyncMock, patch
+    from services_py.judge0_service import judge0_service
+
     prob_id = str(SYNTHETIC_DSA_MAX_SUBARRAY_QID)
     subs_before = sync_db["submissions"].count_documents({"userId": USER_A_ID})
 
@@ -165,7 +168,9 @@ def test_journey_c_execute_code_ephemeral(sync_db):
         "code": "def max_sub_array_of_size_k(k, arr):\n    return 0",
         "language": "python"
     }
-    res = client.post("/api/coding/execute", json=payload, headers=HEADERS_A)
+    mock_exec = {"status": "Wrong Answer", "stdout": "0", "stderr": "", "time": 0.01, "memory": 1024}
+    with patch.object(judge0_service, "execute", new_callable=AsyncMock, return_value=mock_exec):
+        res = client.post("/api/coding/execute", json=payload, headers=HEADERS_A)
     assert res.status_code == 200
     data = res.json()["data"]
     assert data["isOfficialSubmission"] is False
@@ -176,6 +181,9 @@ def test_journey_c_execute_code_ephemeral(sync_db):
 
 def test_journey_c_submit_solution_idempotency_and_privacy(sync_db):
     """Journey C: Submit solution evaluates all tests, masks hidden tests, and enforces idempotency."""
+    from unittest.mock import AsyncMock, patch
+    from services_py.judge0_service import judge0_service
+
     prob_id = str(SYNTHETIC_DSA_MAX_SUBARRAY_QID)
     idemp_key = f"test_idemp_{ObjectId()}"
 
@@ -186,22 +194,24 @@ def test_journey_c_submit_solution_idempotency_and_privacy(sync_db):
         "idempotencyKey": idemp_key
     }
 
-    # Initial submission
-    res1 = client.post("/api/coding/submit", json=payload, headers=HEADERS_A)
-    assert res1.status_code == 200
-    data1 = res1.json()["data"]
-    assert data1["isOfficialSubmission"] is True
-    assert data1["isIdempotentReplay"] is False
+    mock_exec = {"status": "Accepted", "stdout": "9", "stderr": "", "time": 0.01, "memory": 1024}
+    with patch.object(judge0_service, "execute", new_callable=AsyncMock, return_value=mock_exec):
+        # Initial submission
+        res1 = client.post("/api/coding/submit", json=payload, headers=HEADERS_A)
+        assert res1.status_code == 200
+        data1 = res1.json()["data"]
+        assert data1["isOfficialSubmission"] is True
+        assert data1["isIdempotentReplay"] is False
 
-    # Privacy verification: hidden test cases must have input: None and expected: None
-    test_results = data1["executionResult"]["testResults"]
-    for tc in test_results:
-        if tc.get("isHidden"):
-            assert tc["input"] is None
-            assert tc["expected"] is None
+        # Privacy verification: hidden test cases must have input: None and expected: None
+        test_results = data1["executionResult"]["testResults"]
+        for tc in test_results:
+            if tc.get("isHidden"):
+                assert tc["input"] is None
+                assert tc["expected"] is None
 
-    # Idempotent replay
-    res2 = client.post("/api/coding/submit", json=payload, headers=HEADERS_A)
+        # Idempotent replay
+        res2 = client.post("/api/coding/submit", json=payload, headers=HEADERS_A)
     assert res2.status_code == 200
     data2 = res2.json()["data"]
     assert data2["isIdempotentReplay"] is True

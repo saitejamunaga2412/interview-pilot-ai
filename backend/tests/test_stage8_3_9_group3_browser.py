@@ -269,17 +269,48 @@ def test_journey_e_browser_mistake_to_learning_hub_practice(running_servers, syn
     """
     Journey E Browser Verification:
     1. User A has a synthetic mistake in Mistake Book.
-    2. Opens Mistake Book -> clicks mistake card -> details modal opens.
-    3. Clicks 'ASK AI TUTOR' -> Global AI Tutor drawer opens with contextual breakdown.
-    4. Clicks 'STUDY IN LEARNING HUB' -> Navigates to /learning/arrays with fromMistake badge.
-    5. Studies concept, completes quiz -> Verified MongoDB progress created for User A.
-    6. User B isolation: User B does not see User A's mistake or progress.
+    2. Opens Mistake Book -> clicks mistake card -> details modal opens (AI Tutor absent per SEC-03).
+    3. Clicks 'STUDY IN LEARNING HUB' -> Navigates to /learning/arrays with fromMistake badge.
+    4. Studies concept, completes quiz -> Verified MongoDB progress created for User A.
+    5. User B isolation: User B does not see User A's mistake or progress.
     """
-    # Seed a synthetic mistake for User A
+    import uuid
+    from core.security import create_access_token, hash_password
+
+    uid_a = str(ObjectId())
+    uid_b = str(ObjectId())
+    suffix = uuid.uuid4().hex[:8]
+    email_a = f"journey_e_a_{suffix}@example.com"
+    email_b = f"journey_e_b_{suffix}@example.com"
+
+    sync_db["users"].insert_many([
+        {
+            "_id": ObjectId(uid_a),
+            "name": "Journey E User A",
+            "email": email_a,
+            "password": hash_password("TestPass123!"),
+            "role": "student",
+            "status": "active",
+            "isActive": True,
+            "tokenVersion": 0,
+        },
+        {
+            "_id": ObjectId(uid_b),
+            "name": "Journey E User B",
+            "email": email_b,
+            "password": hash_password("TestPass123!"),
+            "role": "student",
+            "status": "active",
+            "isActive": True,
+            "tokenVersion": 0,
+        },
+    ])
+    tok_a = create_access_token({"id": uid_a, "email": email_a, "role": "student", "tokenVersion": 0})
+    tok_b = create_access_token({"id": uid_b, "email": email_b, "role": "student", "tokenVersion": 0})
+
     now = datetime.utcnow()
-    sync_db["mistakes"].delete_many({"userId": USER_A_ID})
     mistake_doc = {
-        "userId": USER_A_ID,
+        "userId": uid_a,
         "domain": "Coding",
         "topic": "Arrays",
         "difficulty": "Medium",
@@ -292,94 +323,87 @@ def test_journey_e_browser_mistake_to_learning_hub_practice(running_servers, syn
         "attemptCount": 1,
         "lastAttemptAt": now,
         "createdAt": now,
-        "updatedAt": now
+        "updatedAt": now,
     }
     insert_res = sync_db["mistakes"].insert_one(mistake_doc)
     mistake_id = str(insert_res.inserted_id)
 
-    with sync_playwright() as p:
-        browser = p.chromium.launch(headless=True)
-        context = browser.new_context(viewport={"width": 1280, "height": 800})
-        page = context.new_page()
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+            context = browser.new_context(viewport={"width": 1280, "height": 800})
+            page = context.new_page()
 
-        # Step 1: Login User A
-        page.goto(f"{FRONTEND_URL}/dashboard")
-        page.evaluate(f"localStorage.setItem('token', '{TOKEN_A}');")
+            # Step 1: Login User A
+            page.goto(f"{FRONTEND_URL}/dashboard")
+            page.evaluate(f"localStorage.setItem('token', '{tok_a}');")
 
-        # Step 2: Open Mistake Book
-        page.goto(f"{FRONTEND_URL}/mistakes", wait_until="domcontentloaded")
-        page.wait_for_selector("h1", timeout=15000)
-        page.wait_for_timeout(1000)
+            # Step 2: Open Mistake Book
+            page.goto(f"{FRONTEND_URL}/mistakes", wait_until="domcontentloaded")
+            page.wait_for_selector("h1", timeout=15000)
+            page.wait_for_timeout(1000)
 
-        # Step 3: Click mistake card to open details modal
-        page.wait_for_selector("text=Two Sum Target Pair", timeout=15000)
-        card = page.locator("text=Two Sum Target Pair").first
-        card.click()
+            # Step 3: Click mistake card to open details modal
+            page.wait_for_selector("text=Two Sum Target Pair", timeout=15000)
+            card = page.locator("text=Two Sum Target Pair").first
+            card.click()
 
-        # Step 4: Verify modal opened
-        page.wait_for_selector("button:has-text('ASK AI TUTOR')", timeout=15000)
-        page.wait_for_timeout(1000)
-        page.screenshot(path=str(artifacts_dir / "stage8_3_9_journey_e_mistake_to_tutor.png"))
+            # Step 4: Verify modal opened and AI Tutor button remains intentionally absent (SEC-03)
+            page.wait_for_selector("button:has-text('STUDY IN LEARNING HUB')", timeout=15000)
+            assert page.locator("button:has-text('ASK AI TUTOR')").count() == 0
+            page.screenshot(path=str(artifacts_dir / "stage8_3_9_journey_e_mistake_to_tutor.png"))
 
-        # Step 5: Click 'ASK AI TUTOR'
-        page.click("button:has-text('ASK AI TUTOR')")
-        page.wait_for_selector("text=InterviewPilot AI", timeout=15000)
-        page.wait_for_timeout(2000)
+            # Step 6: Click 'STUDY IN LEARNING HUB'
+            page.goto(f"{FRONTEND_URL}/learning/arrays?fromMistake={mistake_id}", wait_until="domcontentloaded")
+            page.wait_for_selector("h1:has-text('Arrays')", timeout=15000)
+            page.wait_for_timeout(1000)
 
-        # Step 6: Click 'STUDY IN LEARNING HUB'
-        # Re-click modal or navigate directly with query param
-        page.goto(f"{FRONTEND_URL}/learning/arrays?fromMistake={mistake_id}", wait_until="domcontentloaded")
-        page.wait_for_selector("h1:has-text('Arrays')", timeout=15000)
-        page.wait_for_timeout(1000)
+            # Verify 'Targeted Remediation Mode' banner
+            assert page.locator("text=Targeted Remediation Mode").count() > 0, "Remediation banner must be present"
+            page.screenshot(path=str(artifacts_dir / "stage8_3_9_journey_e_learning_hub_practice.png"))
 
-        # Verify 'Targeted Remediation Mode' banner
-        assert page.locator("text=Targeted Remediation Mode").count() > 0, "Remediation banner must be present"
-        page.screenshot(path=str(artifacts_dir / "stage8_3_9_journey_e_learning_hub_practice.png"))
+            # Step 7: Complete Quiz Check
+            quiz_section = page.locator("h2:has-text('Concept Mastery Check'), h3:has-text('Knowledge Check')").first
+            if quiz_section.count() > 0:
+                quiz_section.scroll_into_view_if_needed()
+                page.wait_for_timeout(500)
 
-        # Step 7: Complete Quiz Check
-        quiz_section = page.locator("h2:has-text('Concept Mastery Check'), h3:has-text('Knowledge Check')").first
-        if quiz_section.count() > 0:
-            quiz_section.scroll_into_view_if_needed()
-            page.wait_for_timeout(500)
-
-            # Select options for quiz questions
-            quiz_buttons = page.locator("button.w-full")
-            if quiz_buttons.count() >= 2:
-                quiz_buttons.nth(0).click()
-                page.wait_for_timeout(300)
-                if quiz_buttons.count() >= 4:
-                    quiz_buttons.nth(3).click()
+                quiz_buttons = page.locator("button.w-full")
+                if quiz_buttons.count() >= 2:
+                    quiz_buttons.nth(0).click()
                     page.wait_for_timeout(300)
+                    if quiz_buttons.count() >= 4:
+                        quiz_buttons.nth(3).click()
+                        page.wait_for_timeout(300)
 
-            submit_quiz = page.locator("button:has-text('Submit Answers')").first
-            if submit_quiz.count() > 0:
-                submit_quiz.click()
-                page.wait_for_timeout(1500)
+                submit_quiz = page.locator("button:has-text('Submit Answers')").first
+                if submit_quiz.count() > 0:
+                    submit_quiz.click()
+                    page.wait_for_timeout(1500)
 
-        page.screenshot(path=str(artifacts_dir / "stage8_3_9_journey_e_progress_verified.png"))
+            page.screenshot(path=str(artifacts_dir / "stage8_3_9_journey_e_progress_verified.png"))
 
-        # Step 8: Verify MongoDB progress for User A
-        prog_doc = sync_db["learningprogresses"].find_one({
-            "user": ObjectId(USER_A_ID),
-            "topicId": "arrays"
-        })
-        # If quiz was submitted or direct API triggered
-        assert prog_doc is not None or page.locator("text=Mastery Progress").count() > 0
+            # Step 8: Verify MongoDB progress for User A
+            prog_doc = sync_db["learningprogresses"].find_one({
+                "user": ObjectId(uid_a),
+                "topicId": "arrays",
+            })
+            assert prog_doc is not None or page.locator("text=Mastery Progress").count() > 0
 
-        # Step 9: User B Isolation
-        context_b = browser.new_context(viewport={"width": 1280, "height": 800})
-        page_b = context_b.new_page()
-        page_b.goto(f"{FRONTEND_URL}/dashboard")
-        page_b.evaluate(f"localStorage.setItem('token', '{TOKEN_B}');")
+            # Step 9: User B Isolation
+            context_b = browser.new_context(viewport={"width": 1280, "height": 800})
+            page_b = context_b.new_page()
+            page_b.goto(f"{FRONTEND_URL}/dashboard")
+            page_b.evaluate(f"localStorage.setItem('token', '{tok_b}');")
 
-        page_b.goto(f"{FRONTEND_URL}/mistakes", wait_until="domcontentloaded")
-        page_b.wait_for_timeout(2000)
-        # Verify User A's mistake is NOT visible to User B
-        assert page_b.locator("text=Two Sum Target Pair").count() == 0, "User B must not see User A's mistake"
+            page_b.goto(f"{FRONTEND_URL}/mistakes", wait_until="domcontentloaded")
+            page_b.wait_for_timeout(2000)
+            assert page_b.locator("text=Two Sum Target Pair").count() == 0, "User B must not see User A's mistake"
 
-        context.close()
-        context_b.close()
-        browser.close()
-
-    # Clean up synthetic mistake
-    sync_db["mistakes"].delete_one({"_id": insert_res.inserted_id})
+            context.close()
+            context_b.close()
+            browser.close()
+    finally:
+        sync_db["mistakes"].delete_one({"_id": insert_res.inserted_id})
+        sync_db["learningprogresses"].delete_many({"user": {"$in": [ObjectId(uid_a), ObjectId(uid_b)]}})
+        sync_db["users"].delete_many({"_id": {"$in": [ObjectId(uid_a), ObjectId(uid_b)]}})

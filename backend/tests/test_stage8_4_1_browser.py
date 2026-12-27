@@ -199,15 +199,15 @@ def test_stage8_4_1_browser_end_to_end(sync_db, running_servers):
 
         page = context.new_page()
         page.goto(f"{FRONTEND_URL}/dashboard", wait_until="domcontentloaded", timeout=30000)
-        page.wait_for_selector("text=PLACEMENT COMMAND CENTER", timeout=15000)
+        page.wait_for_selector("text=Placement Readiness Overview", timeout=15000)
         page.wait_for_timeout(1500)
 
         # Assert Command Center elements
-        assert page.locator("text=PLACEMENT COMMAND CENTER").first.is_visible()
-        assert page.locator("text=Readiness Index").first.is_visible()
-        assert page.locator("text=Multi-Pillar Skill Map").first.is_visible()
-        assert page.locator("text=Target Company Preparation").first.is_visible()
-        assert page.locator("text=Placement Score Progression").first.is_visible()
+        assert page.locator("text=Placement Readiness Overview").first.is_visible()
+        assert page.locator("text=Overall Readiness").first.is_visible()
+        assert page.locator("text=Preparation Dimensions").first.is_visible()
+        assert page.locator("text=Target Companies").first.is_visible()
+        assert page.locator("text=Performance & Skill Insights").first.is_visible()
 
         # Capture Desktop Dark Dashboard
         page.screenshot(
@@ -266,7 +266,7 @@ def test_stage8_4_1_browser_end_to_end(sync_db, running_servers):
 
         page_m = context_mobile.new_page()
         page_m.goto(f"{FRONTEND_URL}/dashboard", wait_until="domcontentloaded", timeout=30000)
-        page_m.wait_for_selector("text=Placement Command Center", timeout=15000)
+        page_m.wait_for_selector("text=Placement Readiness Overview", timeout=15000)
         page_m.wait_for_timeout(1500)
 
         # Assert Mobile Bottom Navigation is rendered

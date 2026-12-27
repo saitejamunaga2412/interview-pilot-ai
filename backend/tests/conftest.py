@@ -459,10 +459,8 @@ import httpx
 import smtplib
 
 _LOCAL_HTTP_HOSTS = {"127.0.0.1", "localhost", "::1", "testserver", ""}
-_ORIG_ASYNC_HTTPX_POST = httpx.AsyncClient.post
-_ORIG_ASYNC_HTTPX_GET = httpx.AsyncClient.get
-_ORIG_SYNC_HTTPX_POST = httpx.Client.post
-_ORIG_SYNC_HTTPX_GET = httpx.Client.get
+_ORIG_ASYNC_HTTPX_SEND = httpx.AsyncClient.send
+_ORIG_SYNC_HTTPX_SEND = httpx.Client.send
 
 
 def _check_external_http_allowed(url) -> None:
@@ -473,30 +471,20 @@ def _check_external_http_allowed(url) -> None:
         )
 
 
-async def _guarded_async_post(self, url, *args, **kwargs):
-    _check_external_http_allowed(url)
-    return await _ORIG_ASYNC_HTTPX_POST(self, url, *args, **kwargs)
+async def _guarded_async_send(self, request, *args, **kwargs):
+    if not isinstance(getattr(self, "_transport", None), httpx.ASGITransport):
+        _check_external_http_allowed(request.url)
+    return await _ORIG_ASYNC_HTTPX_SEND(self, request, *args, **kwargs)
 
 
-async def _guarded_async_get(self, url, *args, **kwargs):
-    _check_external_http_allowed(url)
-    return await _ORIG_ASYNC_HTTPX_GET(self, url, *args, **kwargs)
+def _guarded_sync_send(self, request, *args, **kwargs):
+    if not isinstance(getattr(self, "_transport", None), httpx.ASGITransport):
+        _check_external_http_allowed(request.url)
+    return _ORIG_SYNC_HTTPX_SEND(self, request, *args, **kwargs)
 
 
-def _guarded_sync_post(self, url, *args, **kwargs):
-    _check_external_http_allowed(url)
-    return _ORIG_SYNC_HTTPX_POST(self, url, *args, **kwargs)
-
-
-def _guarded_sync_get(self, url, *args, **kwargs):
-    _check_external_http_allowed(url)
-    return _ORIG_SYNC_HTTPX_GET(self, url, *args, **kwargs)
-
-
-httpx.AsyncClient.post = _guarded_async_post
-httpx.AsyncClient.get = _guarded_async_get
-httpx.Client.post = _guarded_sync_post
-httpx.Client.get = _guarded_sync_get
+httpx.AsyncClient.send = _guarded_async_send
+httpx.Client.send = _guarded_sync_send
 
 
 class _BlockedSMTP:
