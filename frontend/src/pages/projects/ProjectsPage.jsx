@@ -4,6 +4,7 @@ import {
   CheckCircle2, Circle, Clock, Trash2, Edit3, X,
   Calendar, Layers, CheckSquare, Sparkles, AlertCircle
 } from "lucide-react";
+import { FaGithub } from "react-icons/fa";
 import { Container } from "../../components/layout";
 import { Button } from "../../components/ui/Button";
 import { Badge } from "../../components/ui/Badge";
@@ -518,7 +519,7 @@ export default function ProjectsPage() {
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1.5 text-xs text-text-muted hover:text-text-primary transition-colors"
                     >
-                      <Github className="w-3.5 h-3.5" />
+                      <FaGithub className="w-3.5 h-3.5" />
                       <span>Code</span>
                     </a>
                   )}

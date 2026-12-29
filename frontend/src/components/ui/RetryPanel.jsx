@@ -1,5 +1,6 @@
 import React from 'react';
 import { AlertTriangle } from 'lucide-react';
+import { cn } from '../../utils/cn';
 import { Button } from './Button';
 import { Card, CardContent } from './Card';
 

@@ -8,7 +8,8 @@ export const Radio = React.forwardRef(({
   error,
   ...props
 }, ref) => {
-  const radioId = id || React.useId();
+  const generatedId = React.useId();
+  const radioId = id || generatedId;
 
   return (
     <div className="flex items-start">

@@ -10,7 +10,8 @@ export const Switch = React.forwardRef(({
   label,
   ...props
 }, ref) => {
-  const switchId = id || React.useId();
+  const generatedId = React.useId();
+  const switchId = id || generatedId;
 
   return (
     <div className="flex items-center">

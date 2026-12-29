@@ -150,7 +150,10 @@ class CodingService:
         db = get_database()
         query: Dict[str, Any] = {"type": {"$in": ["coding", "Coding"]}}
         if company:
-            query["companyTags"] = company
+            query["$or"] = [
+                {"companyTags": company},
+                {"companies": company},
+            ]
         if difficulty:
             query["difficulty"] = difficulty
         if pattern:

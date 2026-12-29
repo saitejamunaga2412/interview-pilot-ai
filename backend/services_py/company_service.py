@@ -75,8 +75,15 @@ class CompanyService:
             doc["examPatternName"] = ep_info["name"] if ep_info else None
 
             # Real resource counts from database
-            coding_count = await db["problems"].count_documents({"companies": comp_name})
-            q_count = await db["questions"].count_documents({"companies": {"$in": [comp_name, "All"]}})
+            coding_count = await db["problems"].count_documents(
+                {"$or": [{"companies": comp_name}, {"companyTags": comp_name}]}
+            )
+            q_count = await db["questions"].count_documents(
+                {"$or": [
+                    {"companies": {"$in": [comp_name, "All"]}},
+                    {"companyTags": {"$in": [comp_name, "All"]}},
+                ]}
+            )
             doc["codingProblemCount"] = coding_count
             doc["questionCount"] = q_count
 
@@ -135,8 +142,15 @@ class CompanyService:
                 "message": "Company-specific exam pattern not available"
             }
 
-        coding_count = await db["problems"].count_documents({"companies": comp_name})
-        q_count = await db["questions"].count_documents({"companies": {"$in": [comp_name, "All"]}})
+        coding_count = await db["problems"].count_documents(
+            {"$or": [{"companies": comp_name}, {"companyTags": comp_name}]}
+        )
+        q_count = await db["questions"].count_documents(
+            {"$or": [
+                {"companies": {"$in": [comp_name, "All"]}},
+                {"companyTags": {"$in": [comp_name, "All"]}},
+            ]}
+        )
 
         from services_py.learning_service import LearningService
         from services_py.learning_paths_catalog import match_topics_for_keywords
@@ -207,7 +221,7 @@ class CompanyService:
 
         # 2. Coding problems (Real problem documents with safe projection)
         coding_problems_raw = await db["problems"].find(
-            {"companies": comp_name},
+            {"$or": [{"companies": comp_name}, {"companyTags": comp_name}]},
             {
                 "title": 1,
                 "slug": 1,
@@ -235,7 +249,10 @@ class CompanyService:
         # STRICT ANSWER SECRECY: Never expose correctAnswer, explanation, rubric, or testCases
         q_cursor = db["questions"].find(
             {
-                "companies": {"$in": [comp_name, "All"]},
+                "$or": [
+                    {"companies": {"$in": [comp_name, "All"]}},
+                    {"companyTags": {"$in": [comp_name, "All"]}},
+                ],
                 "category": {"$in": ["Aptitude", "Reasoning"]}
             },
             {
