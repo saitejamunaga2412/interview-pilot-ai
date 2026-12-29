@@ -61,7 +61,12 @@ Plans:
   2. `PUT /api/profile` blocks client mutation of `career.resumeUrl`, `resumeUrl`, and `profilePhoto`, and `POST /api/resume/ats/analyze` enforces `StorageProvider` ownership, magic-byte/size validation, and `is_relative_to` path containment while preserving the configured `UPLOAD_DIR` disk setup.
   3. `ProfileService.delete_account` deletes only media positively verified as owned by the target user from stored metadata references, runs idempotently, and leaves every other user's files untouched.
   4. Phase 2 unit, integration, and regression tests (covering `FILE-01..03`, cross-tenant denial, path containment, idempotent deletion under `interview_ai_test` + `tmp_path`, and `npm run build` for frontend media changes) are created and pass before Phase 2 closes.
-**Plans**: TBD
+**Plans**: 3 plans
+
+Plans:
+- [x] `04-01-PLAN.md` — Dynamic Interview Insights & Adaptive Difficulty (`API-01`, `API-02`)
+- [x] `04-02-PLAN.md` — Problem- and Level-Aware AI Coding Hints (`API-03`)
+- [x] `04-03-PLAN.md` — Personalized Career Roadmaps & Obsolete Endpoint Retirement (`API-04`)
 **UI hint**: yes
 
 ### Phase 3: Runtime Execution, Telemetry & Reliability Fixes
@@ -74,7 +79,12 @@ Plans:
   3. Synchronous SMTP email dispatch runs off the async event loop (`asyncio.to_thread` / `BackgroundTasks`), `POST /api/misc/send-test-email` removes `importlib.reload`, and email/app links resolve through one consolidated allowlist-validated frontend URL helper without per-request `.env` disk reads.
   4. Broken profile photos in `ProfileHeader.jsx` render fallback avatars via React component state rather than mutating `parentNode.innerHTML`.
   5. Phase 3 unit, integration, and regression tests (covering `FIX-01..04` with mocked Judge0/SMTP and React fallback verification) are created and pass before Phase 3 closes.
-**Plans**: TBD
+**Plans**: 3 plans
+
+Plans:
+- [x] `04-01-PLAN.md` — Dynamic Interview Insights & Adaptive Difficulty (`API-01`, `API-02`)
+- [x] `04-02-PLAN.md` — Problem- and Level-Aware AI Coding Hints (`API-03`)
+- [x] `04-03-PLAN.md` — Personalized Career Roadmaps & Obsolete Endpoint Retirement (`API-04`)
 **UI hint**: yes
 
 ### Phase 4: Dynamic Insights, Hints & Career Roadmaps
@@ -87,7 +97,12 @@ Plans:
   3. `POST /api/coding/hint` enforces authentication and rate limiting and returns problem- and level-aware hints via `ai_provider` with a deterministic heuristic fallback when Gemini is unavailable.
   4. `POST /api/career-advisor/roadmap` generates tailored roadmaps from target role, verified skill gaps, and readiness signals with deterministic fallback, and `/api/career-advisor/seed` and `/api/career-intelligence/sync` are retired or return documented deprecation responses only after verifying all Career Advisor page and hook consumers.
   5. Phase 4 unit and integration tests (covering `API-01..04` formulas, denominators, empty-history states, and mocked AI fallbacks) are created and pass before Phase 4 closes.
-**Plans**: TBD
+**Plans**: 3 plans
+
+Plans:
+- [x] `04-01-PLAN.md` — Dynamic Interview Insights & Adaptive Difficulty (`API-01`, `API-02`)
+- [x] `04-02-PLAN.md` — Problem- and Level-Aware AI Coding Hints (`API-03`)
+- [x] `04-03-PLAN.md` — Personalized Career Roadmaps & Obsolete Endpoint Retirement (`API-04`)
 **UI hint**: yes
 
 ### Phase 5: Quality Gates, Journey Regression & Reproducible CI
@@ -100,7 +115,12 @@ Plans:
   3. `frontend/` passes ESLint, Vitest + React Testing Library tests (including `FIX-04` `ProfileHeader.jsx` avatar fallback state regression tests, `api.js` interceptors, `AuthContext` login/logout, and core hooks), and `npm run build`.
   4. Confirmed generated artifacts (`debug.log` and orphaned test uploads in `backend/uploads/`) are removed without deleting real user/project files, `backend/requirements.txt` explicitly pins `python-dotenv` alongside a pinned lockfile, and `.github/workflows/ci.yml` runs lint, `vitest`, `npm run build`, and `pytest` cleanly on push and PR.
   5. *(Deferred UAT finding)* Regression tests and data-consistency fixes investigate and reconcile the `companyTags` vs `companies` and `questions` vs `problems` schema mismatch between `backend/services_py/coding_service.py` and `backend/services_py/company_service.py` (with Coding Arena & Company Preparation empty-directory coverage).
-**Plans**: TBD
+**Plans**: 3 plans
+
+Plans:
+- [x] `05-01-PLAN.md` — Test Database Safety Guard, Upload Isolation & Pinned Lockfile (`TEST-01`, `DEP-01`)
+- [x] `05-02-PLAN.md` — Backend Regression Remediation, Load Tests & `Profile.jsx` Crash Fix (`TEST-01`, `TEST-04`)
+- [ ] `05-03-PLAN.md` — Frontend ESLint, Vitest Expansion & Reproducible GitHub Actions CI (`TEST-02`, `TEST-03`, `TEST-04`; implemented & locally verified, GitHub-hosted CI run pending)
 **UI hint**: yes
 
 ### Phase 6: Atlas Index Tooling & Deployment Verification
@@ -118,7 +138,12 @@ Plans:
      - Initially allowlist only `interview_ai_uat`; any additional staging target must be explicitly configured and approved rather than accepted merely because its name was passed via `--db`.
      - Verify that the effective MongoDB connection targets the exact requested database; never read from, copy from, or use `interview_ai` as a seed source.
      - Never invoke `backend/scripts/build_synthetic_catalog.py`.
-**Plans**: TBD
+**Plans**: 3 plans
+
+Plans:
+- [x] `04-01-PLAN.md` — Dynamic Interview Insights & Adaptive Difficulty (`API-01`, `API-02`)
+- [x] `04-02-PLAN.md` — Problem- and Level-Aware AI Coding Hints (`API-03`)
+- [x] `04-03-PLAN.md` — Personalized Career Roadmaps & Obsolete Endpoint Retirement (`API-04`)
 
 ## Deferred Findings (Phase 1 UAT Investigation — 2026-12-19)
 
@@ -139,6 +164,6 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 | 1. Security, Auth & Environment Hardening | 0/5 | Planned | - |
 | 2. Persistent Media Storage & Ownership Privacy | 0/TBD | Not started | - |
 | 3. Runtime Execution, Telemetry & Reliability Fixes | 0/TBD | Not started | - |
-| 4. Dynamic Insights, Hints & Career Roadmaps | 0/TBD | Not started | - |
-| 5. Quality Gates, Journey Regression & Reproducible CI | 0/TBD | Not started | - |
+| 4. Dynamic Insights, Hints & Career Roadmaps | 3/3 | Complete | 2026-12-29 |
+| 5. Quality Gates, Journey Regression & Reproducible CI | 2/3 | In progress (DEP-01 & TEST-04 local checks done; 05-03 GitHub CI run pending) | - |
 | 6. Atlas Index Tooling & Deployment Verification | 0/TBD | Not started | - |

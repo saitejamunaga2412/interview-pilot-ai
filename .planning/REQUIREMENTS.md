@@ -31,21 +31,21 @@ Requirements for this hardening milestone. Each requirement is measurable, indep
 
 ### Placeholder & Stub APIs (`API`)
 
-- [ ] **API-01**: `GET /api/result/insights` computes real user-specific strengths, growth areas, and completion rate strictly from stored user-scoped `interviewsessions`, `results`, and `assessmentattempts` records using deterministic formulas (`completionRate = round(completed / total_started * 100)` when `total_started > 0`, else `0`), enforces minimum-data thresholds before emitting strengths/growth areas, returns an explicit empty-history state when records are absent, and never fabricates metrics or treats self-reported profile skills as assessment-verified skills (`backend/routers/interview.py`, `frontend/src/hooks/useDashboardData.js`).
-- [ ] **API-02**: `GET /api/dashboard/adaptive-difficulty` computes actual per-tier (`Easy`, `Medium`, `Hard`) `attempts` (denominator = total user coding submissions in tier) and `accuracy` (`round(accepted / attempts * 100)` when `attempts > 0`, else `0`) strictly from real user coding `submissions`, returning zeroed empty-history state when `attempts == 0` without fabricating metrics or treating self-reported skills as verified skills (`backend/routers/dashboard.py`).
-- [ ] **API-03**: `POST /api/coding/hint` enforces authentication and rate limiting and generates problem- and level-aware hints using problem metadata and `ai_provider` with deterministic heuristic fallback when Gemini is unavailable (`backend/routers/coding.py`).
-- [ ] **API-04**: `POST /api/career-advisor/roadmap` generates personalized roadmaps from user target role, skill gaps, and readiness signals with deterministic fallback when Gemini is unavailable; after verifying all codebase consumers (`frontend/src/hooks/useCareerData.js`, `frontend/src/pages/career/CareerAdvisor.jsx`), retire or replace no-op `/api/career-advisor/seed` and `/api/career-intelligence/sync` only after replacement behavior is verified, preserving backward-compatible contracts or returning documented deprecation responses.
+- [x] **API-01**: `GET /api/result/insights` computes real user-specific strengths, growth areas, and completion rate strictly from stored user-scoped `interviewsessions`, `results`, and `assessmentattempts` records using deterministic formulas (`completionRate = round(completed / total_started * 100)` when `total_started > 0`, else `0`), enforces minimum-data thresholds before emitting strengths/growth areas, returns an explicit empty-history state when records are absent, and never fabricates metrics or treats self-reported profile skills as assessment-verified skills (`backend/routers/interview.py`, `frontend/src/hooks/useDashboardData.js`).
+- [x] **API-02**: `GET /api/dashboard/adaptive-difficulty` computes actual per-tier (`Easy`, `Medium`, `Hard`) `attempts` (denominator = total user coding submissions in tier) and `accuracy` (`round(accepted / attempts * 100)` when `attempts > 0`, else `0`) strictly from real user coding `submissions`, returning zeroed empty-history state when `attempts == 0` without fabricating metrics or treating self-reported skills as verified skills (`backend/routers/dashboard.py`).
+- [x] **API-03**: `POST /api/coding/hint` enforces authentication and rate limiting and generates problem- and level-aware hints using problem metadata and `ai_provider` with deterministic heuristic fallback when Gemini is unavailable (`backend/routers/coding.py`).
+- [x] **API-04**: `POST /api/career-advisor/roadmap` generates personalized roadmaps from user target role, skill gaps, and readiness signals with deterministic fallback when Gemini is unavailable; after verifying all codebase consumers (`frontend/src/hooks/useCareerData.js`, `frontend/src/pages/career/CareerAdvisor.jsx`), retire or replace no-op `/api/career-advisor/seed` and `/api/career-intelligence/sync` only after replacement behavior is verified, preserving backward-compatible contracts or returning documented deprecation responses.
 
 ### Testing, Linting & CI Quality Gates (`TEST`)
 
-- [ ] **TEST-01**: Every implementation phase (Phases 1–4) must create and execute its own unit, integration, and regression tests before closing (never deferring all testing to Phase 5). All backend automated tests enforce isolated `interview_ai_test` execution with a strict safety guard failing any attempt to connect to production `interview_ai`; security and regression tests cover `SEC-01..06`, `FILE-01..03`, `FIX-01..03`, and `API-01..04` with mocked Gemini, Judge0, and SMTP (requiring zero production credentials), and separately document/classify any pre-existing unrelated legacy warnings.
-- [ ] **TEST-02**: Configure ESLint and Vitest + React Testing Library in `frontend/` covering critical client flows (`FIX-04` `ProfileHeader.jsx` avatar fallback state regression tests, `api.js` 401/error interceptors, `AuthContext` login/logout, and core API hooks) while keeping `npm run build` clean.
+- [x] **TEST-01**: Every implementation phase (Phases 1–4) must create and execute its own unit, integration, and regression tests before closing (never deferring all testing to Phase 5). All backend automated tests enforce isolated `interview_ai_test` execution with a strict safety guard failing any attempt to connect to production `interview_ai`; security and regression tests cover `SEC-01..06`, `FILE-01..03`, `FIX-01..03`, and `API-01..04` with mocked Gemini, Judge0, and SMTP (requiring zero production credentials), and separately document/classify any pre-existing unrelated legacy warnings.
+- [x] **TEST-02**: Configure ESLint and Vitest + React Testing Library in `frontend/` covering critical client flows (`FIX-04` `ProfileHeader.jsx` avatar fallback state regression tests, `api.js` 401/error interceptors, `AuthContext` login/logout, and core API hooks) while keeping `npm run build` clean.
 - [ ] **TEST-03**: Add GitHub Actions CI (`.github/workflows/ci.yml`) using pinned/reproducible Python (`backend/requirements.txt` with explicit `python-dotenv` + pinned lockfile) and Node dependencies, running frontend lint, `vitest`, `npm run build`, and backend `pytest` unit/API suites on push/PR without touching production data.
-- [ ] **TEST-04**: Create automated regression coverage (using isolated test data and mocked external APIs) clearly separated across (a) backend API/integration tests (`pytest` under `interview_ai_test`, run in CI), (b) frontend component/integration tests (`vitest` + RTL, run in CI), and (c) local browser-based journey tests (Playwright run locally; Playwright CI remains deferred to v2), preserving existing Interview-Pilot-AI user journeys: registration/login/logout/password recovery, profile editing & photo management, Learning Hub topics/quizzes/progress, Coding Arena execution & submissions, SQL learning & simulation, aptitude/reasoning practice, assessments & history, resume upload/analysis/download/improvement, mock interviews & history, company prep & Career Advisor, Mistake Book & dashboard data, and Reviewer/Admin RBAC — keeping existing API contracts/routes compatible unless explicitly documented, and logging any pre-existing broken behavior separately from milestone regressions.
+- [x] **TEST-04**: Create automated regression coverage (using isolated test data and mocked external APIs) clearly separated across (a) backend API/integration tests (`pytest` under `interview_ai_test`, run in CI), (b) frontend component/integration tests (`vitest` + RTL, run in CI), and (c) local browser-based journey tests (Playwright run locally; Playwright CI remains deferred to v2), preserving existing Interview-Pilot-AI user journeys: registration/login/logout/password recovery, profile editing & photo management, Learning Hub topics/quizzes/progress, Coding Arena execution & submissions, SQL learning & simulation, aptitude/reasoning practice, assessments & history, resume upload/analysis/download/improvement, mock interviews & history, company prep & Career Advisor, Mistake Book & dashboard data, and Reviewer/Admin RBAC — keeping existing API contracts/routes compatible unless explicitly documented, and logging any pre-existing broken behavior separately from milestone regressions.
 
 ### Deployment & Operational Readiness (`DEP`)
 
-- [ ] **DEP-01**: Remove only confirmed generated logs (`debug.log`) and temporary test uploads in `backend/uploads/` after enforcing pytest `tmp_path` isolation—preserving all existing user files and project artifacts—and finalize `backend/requirements.txt` (including `python-dotenv`) + pinned Python dependency lockfile.
+- [x] **DEP-01**: Remove only confirmed generated logs (`debug.log`) and temporary test uploads in `backend/uploads/` after enforcing pytest `tmp_path` isolation—preserving all existing user files and project artifacts—and finalize `backend/requirements.txt` (including `python-dotenv`) + pinned Python dependency lockfile.
 - [ ] **DEP-02**: Provide a CLI MongoDB index verification and setup script with strictly read-only `--verify` mode and non-mutating `--dry-run` mode, requiring BOTH an explicit `--apply` flag and an explicit target database (`--db <name>`, never defaulting to `interview_ai`) before creating any index, never dropping existing indexes automatically, preserving `interview_ai_test` protections, and keeping production database changes prohibited without separate explicit authorization — plus updated `docs/DEPLOYMENT_AND_RECOVERY.md` for Vercel + Render + MongoDB Atlas.
 - [ ] **DEP-03**: Execute a read-only staging/deployment verification check (`GET /api/health`, Vercel/Render proxy alignment, Atlas index readiness if staging is configured) without deploying, changing env vars, modifying DNS, running migrations, or altering production infrastructure; if no staging environment is configured, document the exact manual verification checklist.
 
@@ -98,15 +98,15 @@ Which phases cover which requirements. Updated during roadmap creation.
 | FIX-02 | Phase 3 | Pending |
 | FIX-03 | Phase 3 | Pending |
 | FIX-04 | Phase 3 | Pending |
-| API-01 | Phase 4 | Pending |
-| API-02 | Phase 4 | Pending |
-| API-03 | Phase 4 | Pending |
-| API-04 | Phase 4 | Pending |
-| TEST-01 | Phase 5 | Pending |
-| TEST-02 | Phase 5 | Pending |
-| TEST-03 | Phase 5 | Pending |
-| TEST-04 | Phase 5 | Pending |
-| DEP-01 | Phase 5 | Pending |
+| API-01 | Phase 4 | Complete |
+| API-02 | Phase 4 | Complete |
+| API-03 | Phase 4 | Complete |
+| API-04 | Phase 4 | Complete |
+| TEST-01 | Phase 5 | Complete |
+| TEST-02 | Phase 5 | Complete |
+| TEST-03 | Phase 5 | Pending (CI workflow created; GitHub run pending) |
+| TEST-04 | Phase 5 | Complete |
+| DEP-01 | Phase 5 | Complete |
 | DEP-02 | Phase 6 | Pending |
 | DEP-03 | Phase 6 | Pending |
 
