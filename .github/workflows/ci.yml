@@ -80,6 +80,9 @@ jobs:
         run: python -m pip install --upgrade pip && pip install -r backend/requirements.lock
 
       - name: Run backend pytest suite (excluding local-only Playwright/browser tests)
+        # Exclude two environment-specific tests that do not contain "playwright" in their names:
+        # - test_6_3_o_browser_level_automation_check: requires a separately installed Playwright Chromium browser.
+        # - test_phase0_preflight_end_to_end_environment: invokes Windows cmd.exe and Playwright, incompatible with Ubuntu.
         run: >-
           pytest -c backend/pytest.ini backend/tests
           --ignore=backend/tests/test_stage6_4_1_playwright_e2e.py
@@ -94,5 +97,7 @@ jobs:
           --ignore=backend/tests/test_stage8_4_2_browser.py
           --ignore=backend/tests/test_stage8_4_3_browser.py
           --ignore=backend/tests/test_stage8_5_7_playwright_e2e.py
+          --deselect=tests/test_stage6_3_deployment_cookie.py::test_6_3_o_browser_level_automation_check
+          --deselect=tests/test_stage8_3_9_phase0_preflight.py::test_phase0_preflight_end_to_end_environment
           -k "not playwright"
           --tb=short
