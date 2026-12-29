@@ -120,7 +120,7 @@ Plans:
 Plans:
 - [x] `05-01-PLAN.md` — Test Database Safety Guard, Upload Isolation & Pinned Lockfile (`TEST-01`, `DEP-01`)
 - [x] `05-02-PLAN.md` — Backend Regression Remediation, Load Tests & `Profile.jsx` Crash Fix (`TEST-01`, `TEST-04`)
-- [ ] `05-03-PLAN.md` — Frontend ESLint, Vitest Expansion & Reproducible GitHub Actions CI (`TEST-02`, `TEST-03`, `TEST-04`; implemented & locally verified, GitHub-hosted CI run pending)
+- [x] `05-03-PLAN.md` — Frontend ESLint, Vitest Expansion & Reproducible GitHub Actions CI (`TEST-02`, `TEST-03`, `TEST-04`)
 **UI hint**: yes
 
 ### Phase 6: Atlas Index Tooling & Deployment Verification
@@ -165,5 +165,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 | 2. Persistent Media Storage & Ownership Privacy | 0/TBD | Not started | - |
 | 3. Runtime Execution, Telemetry & Reliability Fixes | 0/TBD | Not started | - |
 | 4. Dynamic Insights, Hints & Career Roadmaps | 3/3 | Complete | 2026-12-29 |
-| 5. Quality Gates, Journey Regression & Reproducible CI | 2/3 | In progress (DEP-01 & TEST-04 local checks done; 05-03 GitHub CI run pending) | - |
+| 5. Quality Gates, Journey Regression & Reproducible CI | 3/3 | Complete | 2026-12-29 |
 | 6. Atlas Index Tooling & Deployment Verification | 0/TBD | Not started | - |

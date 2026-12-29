@@ -1,8 +1,13 @@
 ---
 phase: 05-quality-gates-journey-regression-reproducible-ci
 plan: 03
-status: implemented_local_verified_github_pending
-branch: checkpoint/phase-1-4
+status: complete
+branch: phase-5-ci-validation
+commits:
+  - 4f8a36c
+  - fc0c765
+  - a84d3dc
+  - 964f630
 requirements:
   - TEST-02
   - TEST-03
@@ -62,8 +67,9 @@ requirements:
 - **CI YAML validation (`yaml.safe_load`):** **Passed** (`jobs=['frontend', 'backend']`, `permissions={'contents': 'read'}`).
 - **CI backend `pytest` command (against `127.0.0.1:27017/interview_ai_test`):** **800 passed, 1 skipped, 5 deselected in 123.87s (`0:02:03`)** (with the 12 browser-only files `--ignore`d).
 
-## Pending / Known Limitations
+- **GitHub Actions CI (`TEST-03`):** Run [`52567032047`](https://github.com/saitejamunaga2412/interview-pilot-ai/actions/runs/52567032047) on branch `phase-5-ci-validation` (commit `964f6309dc1038f9f2267235b74ab306f8ba6701`) completed with **`conclusion: success`** for both Frontend (`162648924380`) and Backend (`162648924685`) jobs (with `--deselect=tests/test_stage6_3_deployment_cookie.py::test_6_3_o_browser_level_automation_check` and `--deselect=tests/test_stage8_3_9_phase0_preflight.py::test_phase0_preflight_end_to_end_environment` added in `964f630`).
 
-- **GitHub-hosted workflow execution is still pending:** `.github/workflows/ci.yml` has not yet been pushed to or executed on GitHub-hosted `ubuntu-latest` runners; CI cannot be claimed as passed on GitHub until a live workflow run succeeds.
-- **Pre-existing ESLint warnings:** 241 warnings remain across `frontend/src/` under the staged warning rules.
-- **Phase 5 closure:** Other Phase 5 deliverables (`05-01-SUMMARY.md`, `05-02-SUMMARY.md`, `05-VERIFICATION.md`, and the `companyTags`/`companies` follow-up) remain open; Phase 5 as a whole is not marked complete.
+## Known Limitations
+
+- **Pre-existing ESLint warnings:** 241 warnings remain across `frontend/src/` under the staged warning rules (`0` errors).
+- **CI exclusions:** Dedicated Playwright/browser tests (`12` `--ignore`d files, `5` `-k "not playwright"` tests, `test_6_3_o_browser_level_automation_check`) and Windows `cmd.exe` preflight (`test_phase0_preflight_end_to_end_environment`) are excluded from the Ubuntu API/unit CI job (Playwright CI deferred to v2).

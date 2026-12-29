@@ -2,18 +2,18 @@
 gsd_state_version: "1.0"
 current_phase: 05
 current_phase_name: Quality Gates, Journey Regression & Reproducible CI
-status: executing
-stopped_at: Plan 05-03 implemented and locally verified; GitHub CI run and Phase 5 verification pending
-last_updated: "2026-12-29T21:30:00+05:30"
+status: phase_complete
+stopped_at: Phase 5 verified and closed (GitHub Actions run 52567032047 passed)
+last_updated: "2026-12-29T22:22:00+05:30"
 last_activity: 2026-12-29
-last_activity_desc: Phase 5 DEP-01 cleanup (debug.log + 494 test uploads) and TEST-04 companyTags/companies fix verified (802 passed); GitHub CI run (TEST-03) pending
-state_head: a36bb00
+last_activity_desc: Phase 5 (05-01..05-03) verified and closed; GitHub Actions run 52567032047 passed on 964f630
+state_head: 964f630
 progress:
   total_phases: 6
-  completed_phases: 4
+  completed_phases: 5
   total_plans: 17
-  completed_plans: 16
-  percent: 80
+  completed_plans: 17
+  percent: 83
 ---
 
 # Project State
@@ -23,16 +23,16 @@ progress:
 See: .planning/PROJECT.md (updated 2026-12-17)
 
 **Core value:** Every existing core user workflow (authentication, coding arena, placement simulation, AI tutor, mock interviews, resume ATS, and analytics) must operate securely, deterministically, and reliably end-to-end across Vercel, Render, and MongoDB Atlas.
-**Current focus:** Phase 5 — Quality Gates, Journey Regression & Reproducible CI (Plan 05-03 locally verified; GitHub CI run & Phase 5 closure pending)
+**Current focus:** Phase 5 — Quality Gates, Journey Regression & Reproducible CI (Complete; ready for Phase 6)
 
 ## Current Position
 
-Phase: 05 (Quality Gates, Journey Regression & Reproducible CI) — IN PROGRESS
-Plan: 2 of 3 complete (`05-03` locally verified; GitHub-hosted CI run pending)
-Status: Executing
-Last activity: 2026-12-29 — Plan 05-03 implemented and locally verified
+Phase: 05 (Quality Gates, Journey Regression & Reproducible CI) — COMPLETE
+Plan: 3 of 3 complete
+Status: Phase 5 verified and closed
+Last activity: 2026-12-29 — Phase 5 verified and closed (GitHub Actions run 52567032047 passed)
 
-Progress: [████████░░] 80%
+Progress: [████████░░] 83%
 
 ## Performance Metrics
 
@@ -77,7 +77,7 @@ None yet.
   1. **5 legacy `/uploads/` URL assertions after Phase 2 `/api/profile/media/` migration (known cause):** `test_resume_career_contracts.py::test_12_safe_filename_handling`, `test_stage7_3_profile_career.py::test_profile_photo_api_validations`, `test_stage7_3_profile_career.py::test_resume_upload_api_validations`, `test_stage8_3_9_group4_contracts.py::test_journey_f_valid_synthetic_pdf_upload_and_extraction`, and `test_stage8_3_9_group4_contracts.py::test_journey_f_safe_deletion_and_idempotency` (app deletes physical file via `ResumeService.delete_resume`, but test splits on `/uploads/resumes/`).
   2. **2 unmocked live Judge0 `500` errors (known cause):** `test_stage8_3_9_group1_contracts.py::test_journey_c_execute_code_ephemeral` and `test_journey_c_submit_solution_idempotency_and_privacy` (no `judge0_service.execute` mock; live `ce-zag.judge0.com` returned HTTP 502 Bad Gateway, raising unhandled `RuntimeError` -> HTTP 500).
   3. **8 Playwright browser E2E timeouts / selector mismatches (unknown exact UI-drift/runtime cause per test; all verified locked to `interview_ai_test` on ports `5005`/`5174` or `5006`/`5175`):** `test_stage7_3_1_verification.py::test_playwright_responsive_and_theme_verification`, `test_stage7_3_profile_career.py::test_playwright_profile_management_browser_flow`, `test_stage8_3_9_group1_browser.py::test_journey_b_browser_company_to_aptitude_and_mistakes`, `test_journey_c_browser_company_to_coding_arena`, `test_stage8_3_9_group2_browser.py::test_journey_g_browser_company_to_roadmap`, `test_stage8_3_9_group3_browser.py::test_journey_e_browser_mistake_to_learning_hub_practice`, `test_stage8_4_1_browser.py::test_stage8_4_1_browser_end_to_end`, and `test_stage8_5_7_playwright_e2e.py::test_stage8_5_7_platform_intelligence_e2e`.
-- Phase 5 (`TEST-04` / Schema Follow-up — **Resolved locally**): Reconciled `companyTags` / `companies` queries across `backend/services_py/coding_service.py` and `backend/services_py/company_service.py` (preserving `"All"` on `questions` and independent `problems` queries without DB migrations), verified by `backend/tests/test_phase5_company_coding_consistency.py` (`48 passed` focused; `802 passed, 1 skipped, 5 deselected` CI backend suite). Remaining Phase 5 blocker: live GitHub-hosted CI execution (`TEST-03`).
+- Phase 5 (`TEST-04` / Schema Follow-up & `TEST-03` — **Resolved**): Reconciled `companyTags` / `companies` queries across `backend/services_py/coding_service.py` and `backend/services_py/company_service.py` (`48 passed` focused; `802 passed, 1 skipped, 5 deselected` CI backend suite), completed Group A `DEP-01` cleanup (`debug.log` + `494` synthetic uploads), and verified live GitHub Actions CI run `52567032047` on `phase-5-ci-validation` (`964f630`).
 - Phase 6 (`DEP-03`): Render ephemeral disk behavior vs `UPLOAD_DIR` and live staging availability must be verified read-only without mutating production infrastructure.
 
 ## Deferred Items
