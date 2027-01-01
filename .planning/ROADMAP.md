@@ -128,22 +128,22 @@ Plans:
 **Depends on**: Phase 5
 **Requirements**: DEP-02, DEP-03
 **Success Criteria** (what must be TRUE):
-  1. The MongoDB index CLI script provides strictly read-only `--verify` mode and non-mutating `--dry-run` mode, requires BOTH an explicit `--apply` flag and an explicit target database (`--db <name>`, never defaulting to `interview_ai`) before creating any index, never drops existing indexes automatically, preserves `interview_ai_test` protections, and keeps production database changes prohibited without separate explicit authorization.
+  1. The MongoDB index CLI script provides strictly read-only `--verify` mode and non-mutating `--dry-run` mode, requires BOTH an explicit `--apply` flag and an explicit target database (`--db <name>`, never defaulting to `interview_ai`), hard-rejects `interview_ai` and `interview_ai_uat`, never drops existing indexes automatically, preserves `interview_ai_test` protections, and keeps production database changes prohibited without separate explicit authorization.
   2. `docs/DEPLOYMENT_AND_RECOVERY.md` provides accurate, end-to-end Vercel, Render, and MongoDB Atlas configuration, `UPLOAD_DIR` persistence notes, and index verification procedures.
   3. A read-only staging/deployment check verifies `/api/health`, Vercel/Render proxy alignment, and Atlas index readiness without altering env vars, DNS, or production databases—or documents an exact manual verification checklist if no staging target is configured.
   4. *(Deferred UAT finding)* A safe, explicit-target, idempotent catalogue seed CLI provisions reviewed static catalogue data (`companyprofiles`, `exampatterns`, `patterns`, `problems`, `questions`) under strict fail-closed rules:
      - `--dry-run` is the default; database writes require an explicit `--apply` flag.
      - `--db` is mandatory (no implicit default).
-     - Hard-reject `interview_ai` (protected) and `interview_ai_test` (reserved exclusively for `pytest`).
-     - Initially allowlist only `interview_ai_uat`; any additional staging target must be explicitly configured and approved rather than accepted merely because its name was passed via `--db`.
+     - Hard-reject `interview_ai` (protected), `interview_ai_uat` (protected), and `interview_ai_test` (reserved exclusively for `pytest`).
+     - Allowlist ONLY `interviewpilot_staging`.
      - Verify that the effective MongoDB connection targets the exact requested database; never read from, copy from, or use `interview_ai` as a seed source.
      - Never invoke `backend/scripts/build_synthetic_catalog.py`.
 **Plans**: 3 plans
 
 Plans:
-- [x] `04-01-PLAN.md` — Dynamic Interview Insights & Adaptive Difficulty (`API-01`, `API-02`)
-- [x] `04-02-PLAN.md` — Problem- and Level-Aware AI Coding Hints (`API-03`)
-- [x] `04-03-PLAN.md` — Personalized Career Roadmaps & Obsolete Endpoint Retirement (`API-04`)
+- [ ] `06-01-PLAN.md` — Explicit-Target Index CLI & Safe Catalogue Seeding Guardrail (`DEP-02`)
+- [ ] `06-02-PLAN.md` — Upload Persistence Options, Env Var Matrix & Deployment Guide (`DEP-02`)
+- [ ] `06-03-PLAN.md` — `vercel.json` Alignment, Deployment Order, Rollback & Staging Smoke Test (`DEP-03`)
 
 ## Deferred Findings (Phase 1 UAT Investigation — 2026-12-19)
 
