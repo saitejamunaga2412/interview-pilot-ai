@@ -19,7 +19,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [ ] **Phase 3: Runtime Execution, Telemetry & Reliability Fixes** - Wire Judge0 execution into simulation coding rounds, align LLM Judge token usage persistence, offload blocking SMTP and consolidate URL/config helpers, and fix `ProfileHeader` avatar fallback state.
 - [ ] **Phase 4: Dynamic Insights, Hints & Career Roadmaps** - Replace hardcoded placeholder endpoints (`/result/insights`, `/dashboard/adaptive-difficulty`, `/coding/hint`, `/career-advisor/roadmap`) with user-derived data and deterministic fallbacks, and cleanly handle `/seed` and `/sync`.
 - [ ] **Phase 5: Quality Gates, Journey Regression & Reproducible CI** - Enforce `interview_ai_test` & `tmp_path` isolation, purge test artifacts, pin Python deps, add backend security/journey suites and SPA ESLint/Vitest coverage, and wire GitHub Actions CI.
-- [ ] **Phase 6: Atlas Index Tooling & Deployment Verification** - Deliver an explicit-target `--dry-run`/`--verify` MongoDB index CLI, update `docs/DEPLOYMENT_AND_RECOVERY.md`, and run read-only staging/deployment verification or produce the manual verification checklist.
+- [x] **Phase 6: Atlas Index Tooling & Deployment Verification** - Complete for **tooling and documents only** (`06-01` `672caa2`, `06-02` `e22df43`, `06-03` `09d06db`). Nothing is deployed; live staging checks are NOT YET RUN; `TRUSTED_PROXY_IPS` is unresolved; Cloudflare R2 is required before real users.
 
 ## Phase Details
 
@@ -141,9 +141,11 @@ Plans:
 **Plans**: 3 plans
 
 Plans:
-- [ ] `06-01-PLAN.md` — Explicit-Target Index CLI & Safe Catalogue Seeding Guardrail (`DEP-02`)
-- [ ] `06-02-PLAN.md` — Upload Persistence Options, Env Var Matrix & Deployment Guide (`DEP-02`)
-- [ ] `06-03-PLAN.md` — `vercel.json` Alignment, Deployment Order, Rollback & Staging Smoke Test (`DEP-03`)
+- [x] `06-01-PLAN.md` — Explicit-Target Index CLI & Safe Catalogue Seeding Guardrail (`DEP-02`, commit `672caa2`)
+- [x] `06-02-PLAN.md` — Upload Persistence Options, Env Var Matrix & Deployment Guide (`DEP-02`, commit `e22df43`)
+- [x] `06-03-PLAN.md` — `vercel.json` Alignment, Deployment Order, Rollback & Staging Smoke Test (`DEP-03`, commit `09d06db`)
+
+**Closure Note (Tooling & Documents Only):** Nothing is deployed; all live staging checks in `06-STAGING-CHECKLIST.md` are `NOT YET RUN`; `TRUSTED_PROXY_IPS` on Render is `UNRESOLVED`; Cloudflare R2 durable storage is required before real users (separate approved task). Verified local suites: backend `868 passed, 1 skipped, 5 deselected` (`interview_ai_test`), frontend Vitest `14 files / 53 passed`, Vite build passed (`19.84s`).
 
 ## Deferred Findings (Phase 1 UAT Investigation — 2026-12-19)
 
@@ -166,4 +168,4 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6
 | 3. Runtime Execution, Telemetry & Reliability Fixes | 0/TBD | Not started | - |
 | 4. Dynamic Insights, Hints & Career Roadmaps | 3/3 | Complete | 2026-12-29 |
 | 5. Quality Gates, Journey Regression & Reproducible CI | 3/3 | Complete | 2026-12-29 |
-| 6. Atlas Index Tooling & Deployment Verification | 0/TBD | Not started | - |
+| 6. Atlas Index Tooling & Deployment Verification | 3/3 | Complete (tooling & docs only; not deployed) | 2027-01-01 |

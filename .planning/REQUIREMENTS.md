@@ -46,8 +46,8 @@ Requirements for this hardening milestone. Each requirement is measurable, indep
 ### Deployment & Operational Readiness (`DEP`)
 
 - [x] **DEP-01**: Remove only confirmed generated logs (`debug.log`) and temporary test uploads in `backend/uploads/` after enforcing pytest `tmp_path` isolation—preserving all existing user files and project artifacts—and finalize `backend/requirements.txt` (including `python-dotenv`) + pinned Python dependency lockfile.
-- [ ] **DEP-02**: Provide a CLI MongoDB index verification and setup script with strictly read-only `--verify` mode and non-mutating `--dry-run` mode, requiring BOTH an explicit `--apply` flag and an explicit target database (`--db <name>`, never defaulting to `interview_ai`) before creating any index, never dropping existing indexes automatically, preserving `interview_ai_test` protections, and keeping production database changes prohibited without separate explicit authorization — plus updated `docs/DEPLOYMENT_AND_RECOVERY.md` for Vercel + Render + MongoDB Atlas.
-- [ ] **DEP-03**: Execute a read-only staging/deployment verification check (`GET /api/health`, Vercel/Render proxy alignment, Atlas index readiness if staging is configured) without deploying, changing env vars, modifying DNS, running migrations, or altering production infrastructure; if no staging environment is configured, document the exact manual verification checklist.
+- [x] **DEP-02**: Provide a CLI MongoDB index verification and setup script with strictly read-only `--verify` mode and non-mutating `--dry-run` mode, requiring BOTH an explicit `--apply` flag and an explicit target database (`--db <name>`, never defaulting to `interview_ai`) before creating any index, never drops existing indexes automatically, preserving `interview_ai_test` protections, and keeping production database changes prohibited without separate explicit authorization — plus updated `docs/DEPLOYMENT_AND_RECOVERY.md` for Vercel + Render + MongoDB Atlas. *(Tooling & docs complete: `672caa2`, `e22df43`; not yet applied to any live Atlas database.)*
+- [ ] **DEP-03**: Execute a read-only staging/deployment verification check (`GET /api/health`, Vercel/Render proxy alignment, Atlas index readiness if staging is configured) without deploying, changing env vars, modifying DNS, running migrations, or altering production infrastructure; if no staging environment is configured, document the exact manual verification checklist. *(Checklist & read-only `vercel.json` check complete: `09d06db`; nothing is deployed, live staging checks are NOT YET RUN, `TRUSTED_PROXY_IPS` is UNRESOLVED, and Cloudflare R2 is required before real users.)*
 
 ## v2 Requirements
 
@@ -107,8 +107,8 @@ Which phases cover which requirements. Updated during roadmap creation.
 | TEST-03 | Phase 5 | Complete (Run `52567032047`, commit `964f630`) |
 | TEST-04 | Phase 5 | Complete |
 | DEP-01 | Phase 5 | Complete |
-| DEP-02 | Phase 6 | Pending |
-| DEP-03 | Phase 6 | Pending |
+| DEP-02 | Phase 6 | Complete (tooling & docs only; `672caa2`, `e22df43`) |
+| DEP-03 | Phase 6 | Tooling/checklist complete (`09d06db`); live staging NOT YET RUN |
 
 **Coverage:**
 - v1 requirements: 24 total
