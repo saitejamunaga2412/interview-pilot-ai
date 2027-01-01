@@ -53,8 +53,12 @@ const getScoreBadgeClass = (score) => {
 };
 
 const ResultCard = memo(function ResultCard({ question, answer, result }) {
+  const displayQuestion = typeof question === "string"
+    ? question
+    : (question?.questionText || question?.title || "");
+
   const showCorrectAnswer =
-    result?.correctAnswer?.trim() && result?.status !== "Correct";
+    Boolean(result?.correctAnswer?.trim()) && result?.status !== "Correct" && result?.status !== "Rejected";
 
   const score = result?.score ?? 0;
   const statusCfg = STATUS_CONFIG[result?.status] || STATUS_CONFIG.Incorrect;
@@ -106,7 +110,7 @@ const ResultCard = memo(function ResultCard({ question, answer, result }) {
             <span>Question</span>
           </div>
           <div className="whitespace-pre-wrap break-words text-xs sm:text-sm font-semibold text-text-primary leading-relaxed">
-            {question}
+            {displayQuestion}
           </div>
         </div>
 

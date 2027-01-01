@@ -221,7 +221,7 @@ def build_password_reset_email(user_name: str, recipient_email: str, reset_link:
 
     <div style="margin-top: 24px; padding: 14px; background-color: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px;">
         <p style="font-size: 12px; color: #475569; line-height: 1.6; margin: 0 0 8px 0;">
-            For your security, this link expires after a short period (15 minutes) and can only be used once.
+            For your security, this link expires after 30 minutes and can only be used once.
         </p>
         <p style="font-size: 12px; color: #64748b; line-height: 1.6; margin: 0;">
             If you did not request a password reset, you can safely ignore this email. Your password will remain unchanged.

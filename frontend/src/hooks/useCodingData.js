@@ -94,14 +94,9 @@ export function useCodingData() {
     }
   }, [code, activeProblem]);
 
+  // Seed helper disabled: /api/coding/seed is not an active endpoint (data is seeded via database migration scripts)
   const handleSeed = async () => {
-    try {
-      await API.post("/coding/seed");
-      window.location.reload();
-    } catch (e) {
-      console.error(e);
-      showToast("error", "Seeding failed.");
-    }
+    showToast("info", "Catalog seeding is managed via system database scripts.");
   };
 
   const handleRunCode = async () => {

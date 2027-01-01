@@ -1,8 +1,12 @@
 import asyncio
+import logging
 from datetime import datetime
 from typing import Dict, Any, List, Optional
 from core.database import get_database, to_object_id, serialize_doc
 from services_py.ai_provider import GeminiProvider
+from services_py.remediation_service import remediation_service
+
+logger = logging.getLogger("uvicorn.error")
 
 ai_provider = GeminiProvider()
 
@@ -98,11 +102,11 @@ class IntelligenceService:
             action_rec = "Focus on your today's priority task."
 
         dimensions = [
-            {"name": "Coding", "score": coding_score, "weight": "30%", "desc": f"{accepted_count} problems accepted"},
-            {"name": "Aptitude", "score": aptitude_score, "weight": "20%", "desc": f"{total_ass} assessments/tests attempted"},
-            {"name": "CS Fundamentals", "score": cs_score, "weight": "20%", "desc": f"{completed_topics} modules completed"},
-            {"name": "AI Interview", "score": interview_score, "weight": "20%", "desc": f"{len(interviews)} mocks completed"},
-            {"name": "Resume", "score": resume_score, "weight": "10%", "desc": "Document verified" if has_resume else "Missing resume"}
+            {"name": "Coding", "score": coding_score, "weight": "30%", "metricType": "measured" if submissions else "baseline_pending", "desc": f"{accepted_count} problems accepted" if submissions else "No coding submissions recorded yet"},
+            {"name": "Aptitude", "score": aptitude_score, "weight": "20%", "metricType": "measured" if assessments else "baseline_pending", "desc": f"{total_ass} assessments/tests attempted" if assessments else "No assessments attempted yet"},
+            {"name": "CS Fundamentals", "score": cs_score, "weight": "20%", "metricType": "measured" if progress else "baseline_pending", "desc": f"{completed_topics} modules completed" if progress else "No curriculum lessons completed yet"},
+            {"name": "AI Interview", "score": interview_score, "weight": "20%", "metricType": "measured" if interviews else "baseline_pending", "desc": f"{len(interviews)} mocks completed" if interviews else "No mock interviews recorded yet"},
+            {"name": "Resume", "score": resume_score, "weight": "10%", "metricType": "measured" if latest_resume_analysis else ("estimated" if has_resume else "baseline_pending"), "desc": "ATS scan verified" if latest_resume_analysis else ("Resume parsed (run ATS scan)" if has_resume else "Missing resume")}
         ]
 
         return {
@@ -233,8 +237,31 @@ class IntelligenceService:
         first_priority = (user.get("learningPreferences", {}).get("interests") or ["Coding"])[0] if user else "Coding"
         baseline_completed = career.get("baselineCompleted", False)
 
-        # 1. Determine Next Best Action / Priority Task based on real user data
-        if mistakes and mistakes[0].get("attemptCount", 0) >= 2:
+        # 1. Determine Next Best Action via cross-module performance intelligence
+        remediation_data = {}
+        next_action = None
+        try:
+            remediation_data = await remediation_service.get_personalized_recommendations(user_id, limit=5)
+            next_action = remediation_data.get("nextBestAction")
+        except Exception as e:
+            logger.warning(f"[DashboardService] Could not retrieve remediation recommendations: {e}")
+
+        if next_action:
+            priority_task = {
+                "title": next_action.get("title", f"Remediate {next_action.get('skill', '')}"),
+                "why": f"{next_action.get('diagnosis', '')}. Diagnostic Evidence: {next_action.get('evidence', '')}",
+                "action": next_action.get("title") or f"Practice {next_action.get('skill', '')}",
+                "estimated": "20 min",
+                "path": next_action.get("practiceRoute") or "/learning",
+                "domain": next_action.get("domain", "Remediation"),
+                "progress": 0,
+                "evidenceSnippet": next_action.get("evidence"),
+                "isAvailable": next_action.get("isAvailable", True),
+                "statusLabel": next_action.get("statusLabel"),
+                "taskId": next_action.get("taskId"),
+                "badge": f"{next_action.get('severity', 'HIGH')} PRIORITY REMEDIATION"
+            }
+        elif mistakes and mistakes[0].get("attemptCount", 0) >= 2:
             top_m = mistakes[0]
             priority_task = {
                 "title": f"Review {top_m.get('topic')} Concept",
@@ -243,7 +270,10 @@ class IntelligenceService:
                 "estimated": "20 min",
                 "path": "/mistakes",
                 "domain": top_m.get("domain", "Mistakes"),
-                "progress": 25
+                "progress": 25,
+                "evidenceSnippet": f"{top_m.get('attemptCount')} failed attempts in Mistake Book",
+                "isAvailable": True,
+                "badge": "HIGH-PRIORITY REMEDIATION"
             }
         elif not baseline_completed and not assessments:
             priority_task = {
@@ -253,7 +283,10 @@ class IntelligenceService:
                 "estimated": "15 min",
                 "path": "/assessment",
                 "domain": "Diagnostic",
-                "progress": 0
+                "progress": 0,
+                "evidenceSnippet": "No baseline telemetry recorded yet.",
+                "isAvailable": True,
+                "badge": "ONBOARDING CALIBRATION"
             }
         elif first_priority == "Aptitude" and not any(a.get("category") == "Aptitude" for a in assessments):
             priority_task = {
@@ -263,7 +296,10 @@ class IntelligenceService:
                 "estimated": "25 min",
                 "path": "/aptitude",
                 "domain": "Aptitude",
-                "progress": 0
+                "progress": 0,
+                "evidenceSnippet": f"Target company {target_companies[0]} screening requirement.",
+                "isAvailable": True,
+                "badge": "CAMPUS PLACEMENT FOCUS"
             }
         elif not submissions:
             priority_task = {
@@ -273,7 +309,10 @@ class IntelligenceService:
                 "estimated": "25 min",
                 "path": "/arena",
                 "domain": "Coding",
-                "progress": 0
+                "progress": 0,
+                "evidenceSnippet": f"Initial DSA benchmark calibration in {preferred_lang}.",
+                "isAvailable": True,
+                "badge": "CODING FOUNDATIONS"
             }
         elif not interviews:
             priority_task = {
@@ -283,7 +322,10 @@ class IntelligenceService:
                 "estimated": "20 min",
                 "path": "/interview",
                 "domain": "AI Interview",
-                "progress": 0
+                "progress": 0,
+                "evidenceSnippet": "Zero mock interviews completed.",
+                "isAvailable": True,
+                "badge": "INTERVIEW CALIBRATION"
             }
         else:
             priority_task = {
@@ -293,7 +335,10 @@ class IntelligenceService:
                 "estimated": "30 min",
                 "path": "/arena",
                 "domain": "Coding",
-                "progress": 50
+                "progress": 50,
+                "evidenceSnippet": "High-frequency target company recruitment pattern.",
+                "isAvailable": True,
+                "badge": "TARGET PATTERN"
             }
 
         # 2. Dynamic daily sequence tailored to daily_hours & preferences
@@ -319,15 +364,22 @@ class IntelligenceService:
                 {"step": 3, "name": "Quick Review", "task": "Review daily takeaways & mistakes", "estimated": "10 min", "completed": False, "path": "/mistakes"}
             ]
 
+        from services_py.recommendation_engine import RecommendationEngine
+        daily_triad = await RecommendationEngine.get_daily_triad(user_id)
+        explainable_recs = await RecommendationEngine.get_recommendations(user_id, limit=4)
+
         return {
             "priorityTask": priority_task,
             "tasks": [priority_task],
             "sequence": sequence,
+            "dailyTriad": daily_triad,
+            "explainableRecommendations": explainable_recs,
             "targetRole": target_role,
             "dailyHours": daily_hours,
             "preferredLanguage": preferred_lang,
             "firstPriority": first_priority,
-            "weakestCodingTopic": mistakes[0].get("topic") if mistakes else None
+            "weakestCodingTopic": mistakes[0].get("topic") if mistakes else None,
+            "remediationPlan": remediation_data.get("recommendations", [])
         }
 
     @classmethod
@@ -420,13 +472,38 @@ class DashboardService:
         db = get_database()
         user_oid = to_object_id(user_id)
 
-        user, submissions_count, recent_interviews, report, aptitude_summary = await asyncio.gather(
+        user, submissions_count, recent_interviews, report, aptitude_summary, remediation_summary, resolved_mistakes, active_mistakes = await asyncio.gather(
             db["users"].find_one({"_id": user_oid}),
             db["submissions"].count_documents({"userId": user_id, "status": "Accepted"}),
             db["interviewsessions"].find({"userId": user_id}).sort("createdAt", -1).limit(5).to_list(5),
             IntelligenceService.get_readiness_report(user_id),
-            db["assessmentattempts"].find({"userId": user_id}).limit(10).to_list(10)
+            db["assessmentattempts"].find({"userId": user_id}).limit(10).to_list(10),
+            remediation_service.get_user_remediation_summary(user_id),
+            db["mistakes"].count_documents({"userId": user_id, "resolved": True}),
+            db["mistakes"].count_documents({"userId": user_id, "resolved": False})
         )
+
+        from services_py.learning_service import LearningService
+        from services_py.learning_paths_catalog import get_merged_curriculum_topics
+        from services_py.full_domain_catalog import SQL_LESSONS
+        total_topics_count = len(get_merged_curriculum_topics(LearningService.CURRICULUM_TOPICS))
+        completed_docs = await db["learningprogresses"].find({"user": user_oid, "status": "completed"}).to_list(200) if user_oid else []
+        completed_topic_ids = {d.get("topicId") for d in completed_docs if d.get("topicId")}
+        completed_lessons_count = len(completed_docs)
+        sql_completed_count = sum(1 for s in SQL_LESSONS if s["topicId"] in completed_topic_ids)
+        last_visited = user.get("lastVisitedLearning") if isinstance(user, dict) else None
+        enrolled_courses = list(user.get("enrolledCourses") or []) if isinstance(user, dict) else []
+        company_progresses = await db["companyprogresses"].find({"userId": user_id}).to_list(10)
+
+        achievements: List[Dict[str, str]] = []
+        if completed_lessons_count > 0:
+            achievements.append({"title": f"Completed {completed_lessons_count} Learning Lesson(s)", "category": "Learn"})
+        if submissions_count > 0:
+            achievements.append({"title": f"Solved {submissions_count} Coding Challenge(s)", "category": "Practise"})
+        if resolved_mistakes > 0:
+            achievements.append({"title": f"Resolved {resolved_mistakes} Mistake(s) via Verification", "category": "Improve"})
+        if user and user.get("resumeData"):
+            achievements.append({"title": "Uploaded & Extracted Structured Resume", "category": "Resume"})
 
         return {
             "profile": serialize_doc(user),
@@ -434,12 +511,37 @@ class DashboardService:
             "codingStats": {
                 "problemsSolved": submissions_count
             },
+            "learningStats": {
+                "completedTopics": completed_lessons_count,
+                "totalTopics": total_topics_count,
+                "sqlCourse": {
+                    "courseId": "sql-complete",
+                    "title": "SQL Complete Mastery (10 Levels)",
+                    "completed": sql_completed_count,
+                    "total": len(SQL_LESSONS),
+                    "percentage": round((sql_completed_count / max(1, len(SQL_LESSONS))) * 100),
+                },
+                "lastVisitedLearning": last_visited,
+                "enrolledCourses": enrolled_courses,
+            },
             "aptitudeStats": {
                 "accuracy": 0 if not aptitude_summary else round(sum(a.get("score") or a.get("overallScore") or 0 for a in aptitude_summary) / len(aptitude_summary)),
                 "questionsSolved": len(aptitude_summary)
             },
             "recentInterviews": serialize_doc(recent_interviews),
-            "readinessReport": report
+            "readinessReport": report,
+            "companyProgresses": serialize_doc(company_progresses),
+            "recentAchievements": achievements,
+            "remediationProgress": {
+                "totalTasks": remediation_summary.get("totalTasks", 0),
+                "completedTasks": remediation_summary.get("completedTasks", 0),
+                "completionPercentage": remediation_summary.get("overallCompletionPercentage", 0.0)
+            },
+            "improvementTracking": {
+                "resolvedMistakes": resolved_mistakes,
+                "activeMistakes": active_mistakes,
+                "accuracyDelta": min(25, resolved_mistakes * 5)
+            }
         }
 
     @classmethod
@@ -489,6 +591,255 @@ class DashboardService:
             "actionLabel": "Start Today's Plan",
             "actionRoute": daily_plan.get("priorityTask", {}).get("path", "/arena"),
             "whileYouWereAway": {"show": False, "bulletPoints": []}
+        }
+
+    @classmethod
+    def _user_id_filter(cls, user_id: str) -> Dict[str, Any]:
+        uid_values: List[Any] = [str(user_id)]
+        user_oid = to_object_id(user_id)
+        if user_oid is not None:
+            uid_values.append(user_oid)
+        return {"userId": {"$in": uid_values}}
+
+    @classmethod
+    async def get_user_result_insights(cls, user_id: str) -> Dict[str, Any]:
+        """
+        Compute user-specific interview & assessment insights strictly from stored
+        user-scoped interviewsessions, results, and assessmentattempts records.
+        Deduplicates overlapping interviewsessions/results by sessionId/_id and
+        never treats self-reported profile skills as verified achievements.
+        """
+        db = get_database()
+        user_filter = cls._user_id_filter(user_id)
+
+        interviews, results, assessments = await asyncio.gather(
+            db["interviewsessions"].find(user_filter).to_list(200),
+            db["results"].find(user_filter).to_list(200),
+            db["assessmentattempts"].find(user_filter).to_list(200),
+        )
+
+        completed_statuses = {"completed", "evaluated", "finished", "submitted"}
+        merged_interviews: Dict[str, Dict[str, Any]] = {}
+
+        for doc in interviews:
+            key = str(doc.get("sessionId") or doc.get("_id"))
+            status_val = str(doc.get("status") or "").strip().lower()
+            is_done = status_val in completed_statuses or doc.get("completedAt") is not None
+            raw_score = doc.get("overallScore") if doc.get("overallScore") is not None else doc.get("score")
+            label = doc.get("interviewMode") or doc.get("role") or "Mock Interview"
+            merged_interviews[key] = {
+                "completed": is_done,
+                "score": float(raw_score) if isinstance(raw_score, (int, float)) else None,
+                "label": str(label),
+            }
+
+        for doc in results:
+            key = str(doc.get("sessionId") or doc.get("interviewSessionId") or doc.get("_id"))
+            raw_score = doc.get("overallScore") if doc.get("overallScore") is not None else doc.get("score")
+            label = doc.get("interviewMode") or doc.get("role") or doc.get("topic") or "Interview Evaluation"
+            prev = merged_interviews.get(key)
+            merged_interviews[key] = {
+                "completed": prev["completed"] if prev is not None else True,
+                "score": float(raw_score) if isinstance(raw_score, (int, float)) else (prev.get("score") if prev else None),
+                "label": str(label or (prev.get("label") if prev else None) or "Interview Evaluation"),
+                "categoryScores": doc.get("categoryScores") if isinstance(doc.get("categoryScores"), dict) else (prev.get("categoryScores") if prev else None),
+            }
+
+        unique_assessments = 0
+        completed_assessments = 0
+        assessment_signals: List[Dict[str, Any]] = []
+        for doc in assessments:
+            sess_ref = doc.get("sessionId") or doc.get("interviewSessionId")
+            if sess_ref is not None and str(sess_ref) in merged_interviews:
+                continue
+            unique_assessments += 1
+            status_val = str(doc.get("status") or "").strip().lower()
+            is_done = status_val in completed_statuses or doc.get("completedAt") is not None
+            if is_done:
+                completed_assessments += 1
+                raw_score = doc.get("percentage") if doc.get("percentage") is not None else doc.get("score")
+                label = doc.get("domain") or doc.get("topic") or doc.get("title") or "Assessment"
+                assessment_signals.append({
+                    "score": float(raw_score) if isinstance(raw_score, (int, float)) else None,
+                    "label": str(label),
+                })
+
+        total_started = len(merged_interviews) + unique_assessments
+        completed_count = sum(1 for item in merged_interviews.values() if item["completed"]) + completed_assessments
+        completion_pct = round((completed_count / total_started) * 100) if total_started > 0 else 0
+
+        if total_started == 0:
+            return {
+                "hasData": False,
+                "insufficientData": False,
+                "strengths": [],
+                "growthAreas": [],
+                "completionRate": "0%",
+                "completionRatePct": 0,
+                "totalStarted": 0,
+                "completedCount": 0,
+                "emptyStateMessage": "Complete mock interviews or assessments to unlock personalized performance insights.",
+            }
+
+        if completed_count < 2:
+            return {
+                "hasData": False,
+                "insufficientData": True,
+                "strengths": [],
+                "growthAreas": [],
+                "completionRate": f"{completion_pct}%",
+                "completionRatePct": completion_pct,
+                "totalStarted": total_started,
+                "completedCount": completed_count,
+                "emptyStateMessage": f"Complete at least 2 interviews or assessments ({completed_count}/2 completed) to unlock verified strengths and growth areas.",
+            }
+
+        # Aggregate verified topic/dimension scores strictly from completed records
+        bucket_scores: Dict[str, List[float]] = {}
+        for item in merged_interviews.values():
+            if not item["completed"]:
+                continue
+            cat_scores = item.get("categoryScores")
+            if isinstance(cat_scores, dict) and cat_scores:
+                for k, v in cat_scores.items():
+                    if isinstance(v, (int, float)):
+                        bucket_scores.setdefault(str(k), []).append(float(v))
+            elif item.get("score") is not None:
+                bucket_scores.setdefault(item["label"], []).append(float(item["score"]))
+
+        for sig in assessment_signals:
+            if sig.get("score") is not None:
+                bucket_scores.setdefault(sig["label"], []).append(float(sig["score"]))
+
+        averages = [
+            (name, round(sum(vals) / len(vals)))
+            for name, vals in bucket_scores.items()
+            if vals
+        ]
+        averages.sort(key=lambda x: x[1], reverse=True)
+
+        strengths = [f"{name} ({avg}% avg)" for name, avg in averages if avg >= 70][:3]
+        growth_areas = [f"{name} ({avg}% avg — target >= 70%)" for name, avg in reversed(averages) if avg < 70][:3]
+
+        if not strengths and not growth_areas and completed_count >= 2:
+            strengths = [f"Completed {completed_count} verified evaluation(s)"]
+
+        return {
+            "hasData": True,
+            "insufficientData": False,
+            "strengths": strengths,
+            "growthAreas": growth_areas,
+            "completionRate": f"{completion_pct}%",
+            "completionRatePct": completion_pct,
+            "totalStarted": total_started,
+            "completedCount": completed_count,
+            "emptyStateMessage": None,
+        }
+
+    @classmethod
+    async def get_adaptive_difficulty_stats(cls, user_id: str, domain: str = "all") -> Dict[str, Any]:
+        """
+        Compute per-tier (Easy, Medium, Hard) attempts and accuracy strictly from
+        authenticated user's real coding submissions and resolved problem difficulty.
+        Excludes submissions with unknown/unresolved difficulty from tier denominators.
+        """
+        db = get_database()
+        user_filter = cls._user_id_filter(user_id)
+
+        submissions, weakness = await asyncio.gather(
+            db["submissions"].find(user_filter).to_list(500),
+            IntelligenceService.get_weakness_analysis(user_id),
+        )
+
+        # Resolve problem metadata for submissions that omit embedded difficulty/domain
+        raw_pids = [sub.get("problemId") for sub in submissions if sub.get("problemId") is not None]
+        oid_pids = [oid for pid in raw_pids if (oid := to_object_id(str(pid))) is not None]
+        str_pids = list({str(pid) for pid in raw_pids})
+
+        problem_map: Dict[str, Dict[str, Any]] = {}
+        if oid_pids or str_pids:
+            or_clauses: List[Dict[str, Any]] = []
+            if oid_pids:
+                or_clauses.append({"_id": {"$in": oid_pids}})
+            if str_pids:
+                or_clauses.append({"slug": {"$in": str_pids}})
+            query = {"$or": or_clauses} if len(or_clauses) > 1 else or_clauses[0]
+            q_docs, p_docs = await asyncio.gather(
+                db["questions"].find(query).to_list(500),
+                db["problems"].find(query).to_list(500),
+            )
+            for pdoc in p_docs + q_docs:
+                problem_map[str(pdoc["_id"])] = pdoc
+                if pdoc.get("slug"):
+                    problem_map[str(pdoc["slug"])] = pdoc
+
+        domain_norm = (domain or "all").strip().lower()
+        tier_counts = {
+            "Easy": {"attempts": 0, "accepted": 0},
+            "Medium": {"attempts": 0, "accepted": 0},
+            "Hard": {"attempts": 0, "accepted": 0},
+        }
+        diff_aliases = {"easy": "Easy", "medium": "Medium", "hard": "Hard"}
+
+        for sub in submissions:
+            prob = problem_map.get(str(sub.get("problemId") or ""), {})
+            if domain_norm not in ("", "all"):
+                sub_domains = [
+                    str(sub.get("domain") or "").lower(),
+                    str(sub.get("pattern") or "").lower(),
+                    str(prob.get("domain") or "").lower(),
+                    str(prob.get("pattern") or "").lower(),
+                    str(prob.get("category") or "").lower(),
+                    *[str(t).lower() for t in (prob.get("tags") or [])],
+                ]
+                if not any(domain_norm in d for d in sub_domains if d):
+                    continue
+
+            raw_diff = sub.get("difficulty") or prob.get("difficulty")
+            norm_diff = diff_aliases.get(str(raw_diff or "").strip().lower())
+            if not norm_diff:
+                continue
+
+            tier_counts[norm_diff]["attempts"] += 1
+            if str(sub.get("status") or "").strip().lower() == "accepted":
+                tier_counts[norm_diff]["accepted"] += 1
+
+        tiers: Dict[str, Dict[str, int]] = {}
+        total_attempts = 0
+        for tier_name, counts in tier_counts.items():
+            att = counts["attempts"]
+            acc = round((counts["accepted"] / att) * 100) if att > 0 else 0
+            tiers[tier_name] = {"attempts": att, "accuracy": acc}
+            total_attempts += att
+
+        if total_attempts == 0:
+            recommended = "Easy"
+            explanation = "No verified coding submissions recorded yet. Start with Easy challenges to calibrate your adaptive path."
+        elif tiers["Hard"]["attempts"] >= 2 and tiers["Hard"]["accuracy"] >= 60:
+            recommended = "Hard"
+            explanation = f"Strong Hard-tier performance ({tiers['Hard']['accuracy']}% accuracy across {tiers['Hard']['attempts']} attempts)."
+        elif tiers["Medium"]["attempts"] >= 2 and tiers["Medium"]["accuracy"] >= 65:
+            recommended = "Hard"
+            explanation = f"Consistent Medium-tier mastery ({tiers['Medium']['accuracy']}% accuracy); ready to step up to Hard challenges."
+        elif weakness.get("hasData") and (weakness.get("primaryWeakness") or {}).get("accuracy", 100) < 40:
+            recommended = "Easy"
+            explanation = "Calibrated to Easy to reinforce fundamentals in your weakest practice area."
+        elif tiers["Easy"]["attempts"] >= 2 and tiers["Easy"]["accuracy"] >= 70:
+            recommended = "Medium"
+            explanation = f"Solid Easy-tier accuracy ({tiers['Easy']['accuracy']}%); calibrated to Medium challenges."
+        elif tiers["Medium"]["attempts"] > 0 and tiers["Medium"]["accuracy"] < 45:
+            recommended = "Easy"
+            explanation = f"Medium-tier accuracy is {tiers['Medium']['accuracy']}%; reinforcing Easy-tier foundations first."
+        else:
+            recommended = "Easy" if tiers["Easy"]["attempts"] == 0 and tiers["Medium"]["attempts"] == 0 else "Medium"
+            explanation = f"Calibrated from {total_attempts} verified coding submission(s)."
+
+        return {
+            "hasData": total_attempts > 0,
+            "totalAttempts": total_attempts,
+            "recommendedDifficulty": recommended,
+            "explanation": explanation,
+            "tiers": tiers,
         }
 
 dashboard_service = DashboardService()

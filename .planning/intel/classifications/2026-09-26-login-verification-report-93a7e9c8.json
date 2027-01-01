@@ -1,0 +1,43 @@
+{
+  "source_path": "d:/Interview-Pilot-AI/docs/audit-history/2026-09-26_login_verification_report.md",
+  "type": "DOC",
+  "confidence": "medium",
+  "manifest_override": false,
+  "title": "InterviewPilot AI — Final Verification Report",
+  "summary": "Verification and audit report detailing login bug fixes, 79 passing backend tests, frontend build, and security checks.",
+  "scope": [
+    "authentication",
+    "login",
+    "registration",
+    "rate limiter",
+    "password reset",
+    "AI Teacher",
+    "mock interview",
+    "security",
+    "test suite"
+  ],
+  "cross_refs": [
+    "file:///d:/Interview-Pilot-AI/frontend/src/pages/Login.jsx",
+    "file:///d:/Interview-Pilot-AI/frontend/src/pages/Register.jsx",
+    "file:///d:/Interview-Pilot-AI/backend/routers/auth.py",
+    "file:///d:/Interview-Pilot-AI/backend/tests_py/conftest.py",
+    "file:///d:/Interview-Pilot-AI/backend/tests_py/test_login_auth_verification.py",
+    "frontend/src/pages/Login.jsx",
+    "frontend/src/pages/Register.jsx",
+    "backend/routers/auth.py",
+    "backend/tests_py/conftest.py",
+    "backend/core/rate_limiter.py",
+    "backend/services_py/notification_service.py",
+    "backend/services_py/scheduler.py",
+    "frontend/src/components/learning/AIMessageRenderer.jsx",
+    "frontend/src/components/learning/AITeacher.jsx",
+    "frontend/src/pages/Interview.jsx",
+    "backend/routers/interview.py",
+    "backend/.env",
+    "frontend/.env",
+    ".gitignore"
+  ],
+  "locked": false,
+  "precedence": null,
+  "notes": "QA verification and security audit report without YAML frontmatter or ADR/PRD/SPEC contract signals; classified as DOC based on dominant report/audit prose and summary tables."
+}

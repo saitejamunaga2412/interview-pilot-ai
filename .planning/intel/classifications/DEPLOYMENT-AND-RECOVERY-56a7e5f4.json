@@ -1,0 +1,21 @@
+{
+  "source_path": "d:/Interview-Pilot-AI/docs/DEPLOYMENT_AND_RECOVERY.md",
+  "type": "DOC",
+  "confidence": "medium",
+  "manifest_override": false,
+  "title": "InterviewPilot AI — Production Deployment & Disaster Recovery Guide",
+  "summary": "Operational guide for production environment configuration, MongoDB backup and disaster recovery, health verification, and security checklist.",
+  "scope": [
+    "production deployment",
+    "environment configuration",
+    "MongoDB",
+    "database backup",
+    "disaster recovery",
+    "health check",
+    "security"
+  ],
+  "cross_refs": [],
+  "locked": false,
+  "precedence": null,
+  "notes": "Operational deployment and disaster recovery runbook/guide; no YAML frontmatter or ADR/PRD/SPEC filename convention."
+}

@@ -15,7 +15,8 @@ export const Select = React.forwardRef(({
   children,
   ...props
 }, ref) => {
-  const selectId = id || React.useId();
+  const generatedId = React.useId();
+  const selectId = id || generatedId;
   const errorId = `${selectId}-error`;
   const helperId = `${selectId}-helper`;
 

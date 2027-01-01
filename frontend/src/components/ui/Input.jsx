@@ -12,9 +12,13 @@ export const Input = React.forwardRef(({
   required,
   leftIcon,
   rightIcon,
+  onRightIconClick,
+  rightIconLabel,
+  rightIconPressed,
   ...props
 }, ref) => {
-  const inputId = id || React.useId();
+  const generatedId = React.useId();
+  const inputId = id || generatedId;
   const errorId = `${inputId}-error`;
   const helperId = `${inputId}-helper`;
 
@@ -45,9 +49,21 @@ export const Input = React.forwardRef(({
           {...props}
         />
         {rightIcon && (
-          <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none text-text-muted">
-            {rightIcon}
-          </div>
+          onRightIconClick ? (
+            <button
+              type="button"
+              onClick={onRightIconClick}
+              aria-label={rightIconLabel || "Toggle field action"}
+              aria-pressed={rightIconPressed}
+              className="absolute inset-y-0 right-0 px-3 flex items-center text-text-muted hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-primary-500 rounded-r-md transition-colors cursor-pointer"
+            >
+              {rightIcon}
+            </button>
+          ) : (
+            <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none text-text-muted">
+              {rightIcon}
+            </div>
+          )
         )}
       </div>
       {error && <p id={errorId} className="mt-1.5 text-sm text-error-500" role="alert">{error}</p>}

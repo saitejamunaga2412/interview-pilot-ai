@@ -1,21 +1,47 @@
-import React, { useState } from "react";
+import React, { useState, useEffect } from "react";
 import api from "../../services/api";
-import { FaCalendarAlt, FaCheckCircle, FaSpinner } from "react-icons/fa";
+import { Calendar, CheckCircle2, Loader2, Sparkles, Compass, Target, ArrowRight } from "lucide-react";
+import { Button } from "../ui/Button";
 
-export default function CompanyRoadmap({ companyId, initialRoadmap }) {
+export default function CompanyRoadmap({ companyId, companyName, initialRoadmap }) {
   const [timeframe, setTimeframe] = useState(30);
   const [studentLevel, setStudentLevel] = useState("Intermediate");
   const [roadmap, setRoadmap] = useState(initialRoadmap || null);
   const [generating, setGenerating] = useState(false);
 
+  useEffect(() => {
+    if (initialRoadmap && Array.isArray(initialRoadmap) && initialRoadmap.length > 0) {
+      setRoadmap(initialRoadmap);
+    } else if (companyName) {
+      api.get(`/company/${encodeURIComponent(companyName)}/roadmap`)
+        .then(res => {
+          const r = res.data?.data?.roadmap;
+          if (r && Array.isArray(r) && r.length > 0) {
+            setRoadmap(r);
+          }
+        })
+        .catch(() => {
+          // Silent fallback
+        });
+    }
+  }, [initialRoadmap, companyName]);
+
   const generate = async () => {
     setGenerating(true);
     try {
-      const res = await api.post("/company/roadmap", { companyId, timeframeDays: timeframe, studentLevel });
-      setRoadmap(res.data.data.roadmap);
+      const url = companyName ? `/company/${encodeURIComponent(companyName)}/roadmap` : "/company/roadmap";
+      const res = await api.post(url, {
+        companyId,
+        timeframeDays: timeframe,
+        studentLevel,
+        regenerate: true
+      });
+      const r = res.data?.data?.roadmap;
+      if (r) {
+        setRoadmap(r);
+      }
     } catch (error) {
       console.error("Failed to generate roadmap", error);
-      alert("Failed to generate roadmap. Please try again.");
     } finally {
       setGenerating(false);
     }
@@ -23,71 +49,141 @@ export default function CompanyRoadmap({ companyId, initialRoadmap }) {
 
   return (
     <div className="space-y-6">
-      <div className="bg-white dark:bg-gray-800 p-6 rounded-2xl shadow-sm border border-gray-200 dark:border-gray-700">
-        <h3 className="text-xl font-bold mb-4 flex items-center gap-2">
-          <FaCalendarAlt className="text-blue-500" /> Personalized AI Roadmap
-        </h3>
-        
-        <div className="flex flex-wrap gap-4 items-center mb-6">
-          <select 
-            value={timeframe} 
-            onChange={e => setTimeframe(Number(e.target.value))}
-            className="p-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-sm"
-          >
-            <option value={30}>30 Days</option>
-            <option value={60}>60 Days</option>
-            <option value={90}>90 Days</option>
-          </select>
-          
-          <select 
-            value={studentLevel} 
-            onChange={e => setStudentLevel(e.target.value)}
-            className="p-2 rounded-lg border border-gray-300 dark:border-gray-600 bg-gray-50 dark:bg-gray-700 text-sm"
-          >
-            <option value="Beginner">Beginner</option>
-            <option value="Intermediate">Intermediate</option>
-            <option value="Advanced">Advanced</option>
-          </select>
-          
-          <button 
-            onClick={generate}
-            disabled={generating}
-            className="bg-blue-600 hover:bg-blue-700 text-white px-6 py-2 rounded-lg font-semibold transition-colors disabled:opacity-50 flex items-center gap-2"
-          >
-            {generating ? <><FaSpinner className="animate-spin"/> Generating...</> : "Generate Dynamic Roadmap"}
-          </button>
+      <div className="bg-surface p-6 sm:p-8 rounded-2xl shadow-xs border border-border">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6">
+          <div>
+            <div className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-mono font-bold bg-primary-500/10 text-primary-600 dark:text-primary-400 border border-primary-500/20 uppercase tracking-wider mb-2">
+              <Sparkles className="w-3 h-3" />
+              <span>AI Study Planner</span>
+            </div>
+            <h3 className="text-xl font-bold text-text-primary flex items-center gap-2 font-display">
+              <Compass className="w-5 h-5 text-primary-600 dark:text-primary-400" />
+              <span>Personalized {companyName || "Company"} Roadmap</span>
+            </h3>
+            <p className="text-xs text-text-secondary mt-1">
+              Curated phase milestones calibrated for {companyName || "recruiter"} recruitment benchmarks.
+            </p>
+          </div>
+
+          <div className="flex flex-wrap gap-2 items-center">
+            <select
+              value={timeframe}
+              onChange={e => setTimeframe(Number(e.target.value))}
+              className="py-2 px-3 rounded-xl border border-border bg-surface-2 text-text-primary text-xs font-mono font-medium focus:outline-none focus:ring-2 focus:ring-primary-500 cursor-pointer"
+            >
+              <option value={30}>30 Days Plan</option>
+              <option value={60}>60 Days Plan</option>
+              <option value={90}>90 Days Plan</option>
+            </select>
+
+            <select
+              value={studentLevel}
+              onChange={e => setStudentLevel(e.target.value)}
+              className="py-2 px-3 rounded-xl border border-border bg-surface-2 text-text-primary text-xs font-mono font-medium focus:outline-none focus:ring-2 focus:ring-primary-500 cursor-pointer"
+            >
+              <option value="Beginner">Beginner</option>
+              <option value="Intermediate">Intermediate</option>
+              <option value="Advanced">Advanced</option>
+            </select>
+
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={generate}
+              disabled={generating}
+              isLoading={generating}
+              leftIcon={!generating && <Sparkles className="w-3.5 h-3.5" />}
+              className="text-xs"
+            >
+              {generating ? "Generating..." : "Generate Dynamic Plan"}
+            </Button>
+          </div>
         </div>
 
         {generating && (
-          <div className="text-center py-12 text-gray-500 dark:text-gray-400">
-            <div className="w-10 h-10 border-4 border-blue-500 border-t-transparent rounded-full animate-spin mx-auto mb-4"></div>
-            <p>AI is analyzing your progress and target company to build a custom roadmap...</p>
+          <div className="text-center py-16 text-text-muted space-y-3">
+            <Loader2 className="w-8 h-8 animate-spin mx-auto text-primary-500" />
+            <p className="text-xs font-mono">Synthesizing candidate profile with {companyName} recruitment history...</p>
           </div>
         )}
 
         {!generating && roadmap && roadmap.length > 0 && (
-          <div className="space-y-6 relative before:absolute before:inset-0 before:ml-5 before:-translate-x-px md:before:mx-auto md:before:translate-x-0 before:h-full before:w-0.5 before:bg-gradient-to-b before:from-transparent before:via-gray-300 dark:before:via-gray-600 before:to-transparent">
+          <div className="space-y-6 relative before:absolute before:inset-0 before:left-4 before:h-full before:w-0.5 before:bg-border">
             {roadmap.map((phase, idx) => (
-              <div key={idx} className="relative flex items-center justify-between md:justify-normal md:odd:flex-row-reverse group is-active">
-                <div className="flex items-center justify-center w-10 h-10 rounded-full border border-white dark:border-gray-800 bg-blue-100 dark:bg-blue-900 text-blue-600 dark:text-blue-300 shadow shrink-0 md:order-1 md:group-odd:-translate-x-1/2 md:group-even:translate-x-1/2 z-10">
+              <div key={idx} className="relative pl-10 group">
+                {/* Circle marker */}
+                <div className="absolute left-1.5 top-1.5 -translate-x-1/2 w-7 h-7 rounded-full border-2 border-surface bg-primary-600 text-white font-mono font-bold text-xs flex items-center justify-center shadow-xs">
                   {idx + 1}
                 </div>
-                <div className="w-[calc(100%-4rem)] md:w-[calc(50%-2.5rem)] bg-gray-50 dark:bg-gray-900 p-6 rounded-2xl border border-gray-200 dark:border-gray-700 shadow-sm">
-                  <div className="flex items-center justify-between mb-2">
-                    <h4 className="font-bold text-lg">{phase.phase}</h4>
-                    <span className="text-xs font-semibold px-2 py-1 bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 rounded-full">{phase.focus}</span>
+
+                <div className="p-5 rounded-xl border border-border bg-surface-2/40 hover:bg-surface-2/70 transition-colors space-y-3">
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <span className="text-[10px] font-mono font-bold text-primary-600 dark:text-primary-400 uppercase tracking-wider">
+                        {phase.week || `Phase ${idx + 1}`}
+                      </span>
+                      <h4 className="text-base font-bold text-text-primary font-display mt-0.5">
+                        {phase.title || phase.phase || `Sprint ${idx + 1}`}
+                      </h4>
+                    </div>
+                    {phase.estimatedHours && (
+                      <span className="text-[11px] font-mono text-text-muted bg-surface px-2.5 py-1 rounded-md border border-border self-start sm:self-auto">
+                        ~{phase.estimatedHours} hrs
+                      </span>
+                    )}
                   </div>
-                  <ul className="space-y-3 mt-4">
-                    {phase.tasks.map((task, tIdx) => (
-                      <li key={tIdx} className="flex gap-3 items-start text-sm">
-                        <FaCheckCircle className="text-gray-300 dark:text-gray-600 mt-1 shrink-0" />
-                        <span>{task}</span>
-                      </li>
-                    ))}
-                  </ul>
+
+                  {phase.description && (
+                    <p className="text-xs text-text-secondary leading-relaxed">
+                      {phase.description}
+                    </p>
+                  )}
+
+                  {/* Tasks / Topics Checklist */}
+                  {phase.topics && phase.topics.length > 0 && (
+                    <div className="space-y-1.5 pt-2 border-t border-border/60">
+                      <span className="text-[10px] font-mono text-text-muted uppercase tracking-wider block">
+                        Focus Areas & Topics
+                      </span>
+                      <div className="flex flex-wrap gap-1.5">
+                        {phase.topics.map((top, tIdx) => (
+                          <span key={tIdx} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-surface border border-border text-[11px] font-mono text-text-primary">
+                            <CheckCircle2 className="w-3 h-3 text-emerald-500" />
+                            <span>{top}</span>
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {phase.actionItems && phase.actionItems.length > 0 && (
+                    <div className="space-y-1 pt-2 border-t border-border/60">
+                      <span className="text-[10px] font-mono text-text-muted uppercase tracking-wider block">
+                        Recommended Action Items
+                      </span>
+                      <ul className="space-y-1 text-xs text-text-secondary">
+                        {phase.actionItems.map((item, aIdx) => (
+                          <li key={aIdx} className="flex items-start gap-2">
+                            <ArrowRight className="w-3 h-3 text-primary-500 mt-1 shrink-0" />
+                            <span>{item}</span>
+                          </li>
+                        ))}
+                      </ul>
+                    </div>
+                  )}
                 </div>
               </div>
             ))}
+          </div>
+        )}
+
+        {!generating && (!roadmap || roadmap.length === 0) && (
+          <div className="text-center py-12 text-text-muted space-y-2 border border-dashed border-border rounded-xl">
+            <Target className="w-8 h-8 text-text-muted mx-auto" />
+            <p className="text-xs font-medium text-text-primary">No customized roadmap generated yet.</p>
+            <p className="text-[11px] text-text-secondary max-w-sm mx-auto">
+              Select your available timeline and self-assessed preparation level, then click "Generate Dynamic Plan".
+            </p>
           </div>
         )}
       </div>

@@ -11,6 +11,14 @@ const cache = {
 };
 const CACHE_TTL = 5 * 60 * 1000; // 5 minutes
 
+export function clearDashboardCache() {
+  cache.history = null;
+  cache.memory = null;
+  cache.insights = null;
+  cache.globalDashboard = null;
+  cache.lastFetched = 0;
+}
+
 function computeStreak(history) {
   if (!history.length) return 0;
 
@@ -150,6 +158,7 @@ export function useDashboardData() {
 
   useEffect(() => {
     const handleAuthError = () => {
+      clearDashboardCache();
       if (pollIntervalRef.current) {
         clearInterval(pollIntervalRef.current);
         pollIntervalRef.current = null;

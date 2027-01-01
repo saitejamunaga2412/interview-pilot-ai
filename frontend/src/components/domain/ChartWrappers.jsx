@@ -12,50 +12,7 @@ import {
   XAxis, YAxis, CartesianGrid, Tooltip, Legend 
 } from 'recharts';
 
-const ChartContainer = ({ title, isLoading, isError, isEmpty, onRetry, className, children, height = 300 }) => {
-  if (isError) return <ErrorState onRetry={onRetry} className={className} />;
-  if (isLoading) return (
-    <Card className={className}>
-      {title && <CardHeader><CardTitle>{title}</CardTitle></CardHeader>}
-      <CardContent className="flex items-center justify-center" style={{ height }}>
-        <Skeleton className="h-full w-full" />
-      </CardContent>
-    </Card>
-  );
-  if (isEmpty) return <EmptyState title="No Chart Data" className={className} />;
-
-  return (
-    <Card className={className}>
-      {title && <CardHeader><CardTitle>{title}</CardTitle></CardHeader>}
-      <CardContent style={{ height }} className="pb-6 w-full">
-        <ResponsiveContainer width="100%" height="100%">
-          {children}
-        </ResponsiveContainer>
-      </CardContent>
-    </Card>
-  );
-};
-
-const CustomTooltip = ({ active, payload, label }) => {
-  if (active && payload && payload.length) {
-    return (
-      <div className="bg-surface border border-border p-3 rounded-md shadow-lg text-sm">
-        <p className="font-semibold text-text-primary mb-2">{label}</p>
-        {payload.map((entry, index) => (
-          <div key={index} className="flex items-center gap-2 mb-1">
-            <div className="w-2 h-2 rounded-full" style={{ backgroundColor: entry.color }} />
-            <span className="text-text-secondary">{entry.name}:</span>
-            <span className="font-medium text-text-primary">{entry.value}</span>
-          </div>
-        ))}
-      </div>
-    );
-  }
-  return null;
-};
-
-// Colors mapping to our semantic tokens (approximate via hex for recharts)
-const CHART_COLORS = ['#3b82f6', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6', '#06b6d4'];
+import { ChartContainer, ChartTooltip as CustomTooltip, CHART_PALETTE as CHART_COLORS } from '../ui/ChartContainer';
 
 export const LineChart = ({ data, lines = [], xAxisKey = 'name', ...props }) => (
   <ChartContainer {...props} isEmpty={!data || data.length === 0}>

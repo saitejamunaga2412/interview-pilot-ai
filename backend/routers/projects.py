@@ -1,3 +1,4 @@
+import re
 import uuid
 from datetime import datetime, timezone
 from typing import Dict, Any, List, Optional
@@ -61,7 +62,12 @@ async def list_projects(
     db = get_database()
     query = {"userId": current_user["id"]}
     if status_filter and status_filter.lower() != "all":
-        query["status"] = {"$regex": f"^{status_filter}$", "$options": "i"}
+        if len(status_filter) > 100:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail={"success": False, "message": "Status filter exceeds maximum length of 100 characters."},
+            )
+        query["status"] = {"$regex": f"^{re.escape(status_filter)}$", "$options": "i"}
 
     cursor = db["projects"].find(query).sort("createdAt", -1)
     projects = await cursor.to_list(length=200)

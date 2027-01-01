@@ -42,11 +42,11 @@ export default function TopicQuiz({ topic, progress, onQuizComplete }) {
   };
 
   return (
-    <div className="bg-white dark:bg-gray-800 rounded-2xl p-6 shadow-sm border border-gray-200 dark:border-gray-700 mt-8">
-      <h3 className="text-2xl font-bold mb-6 text-gray-900 dark:text-white">Knowledge Check</h3>
-      
+    <div className="bg-surface rounded-2xl p-6 sm:p-8 shadow-soft border border-border mt-8 transition-colors">
+      <h3 className="text-2xl font-display font-bold mb-6 text-text-primary tracking-tight">Knowledge Check</h3>
+
       {progress?.quizCompleted && !submitted && (
-        <div className="mb-6 p-4 bg-green-50 text-green-800 dark:bg-green-900/30 dark:text-green-200 rounded-xl">
+        <div className="mb-6 p-4 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300 border border-emerald-500/20 rounded-xl text-sm font-medium">
           You have already passed this quiz with a score of {progress.quizScore}%! You can retake it below.
         </div>
       )}
@@ -54,27 +54,27 @@ export default function TopicQuiz({ topic, progress, onQuizComplete }) {
       <div className="space-y-8">
         {topic.quiz.map((q, qIndex) => (
           <div key={qIndex} className="space-y-4">
-            <p className="font-semibold text-lg text-gray-800 dark:text-gray-200">
+            <p className="font-display font-semibold text-base sm:text-lg text-text-primary">
               {qIndex + 1}. {q.question}
             </p>
-            <div className="space-y-2">
+            <div className="space-y-2.5">
               {q.options.map((opt, oIndex) => {
-                let btnClass = "w-full text-left p-4 rounded-xl border-2 transition-colors ";
-                
+                let btnClass = "w-full text-left p-4 rounded-xl border text-sm sm:text-base transition-all font-sans ";
+
                 if (!submitted) {
-                  btnClass += answers[qIndex] === oIndex 
-                    ? "border-blue-500 bg-blue-50 dark:bg-blue-900/20 text-blue-700 dark:text-blue-300"
-                    : "border-gray-200 dark:border-gray-700 hover:border-blue-300 dark:hover:border-blue-700 bg-white dark:bg-gray-800";
+                  btnClass += answers[qIndex] === oIndex
+                    ? "border-primary-500 bg-primary-500/10 text-primary-600 dark:text-primary-400 font-medium ring-1 ring-primary-500/30"
+                    : "border-border hover:border-primary-500/40 bg-surface-2 text-text-secondary hover:text-text-primary";
                 } else {
                   const isCorrectAnswer = results[qIndex].correctOptionIndex === oIndex;
                   const isUserAnswer = answers[qIndex] === oIndex;
-                  
+
                   if (isCorrectAnswer) {
-                    btnClass += "border-green-500 bg-green-50 dark:bg-green-900/20 text-green-700 dark:text-green-300";
+                    btnClass += "border-emerald-500 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 font-medium";
                   } else if (isUserAnswer) {
-                    btnClass += "border-red-500 bg-red-50 dark:bg-red-900/20 text-red-700 dark:text-red-300";
+                    btnClass += "border-rose-500 bg-rose-500/10 text-rose-700 dark:text-rose-300 font-medium";
                   } else {
-                    btnClass += "border-gray-200 dark:border-gray-700 opacity-50";
+                    btnClass += "border-border opacity-50 bg-surface-2 text-text-muted";
                   }
                 }
 
@@ -90,11 +90,11 @@ export default function TopicQuiz({ topic, progress, onQuizComplete }) {
                 );
               })}
             </div>
-            
+
             {submitted && results && (
-              <div className={`p-4 rounded-xl mt-2 ${results[qIndex].isCorrect ? 'bg-green-100 dark:bg-green-900/40 text-green-800 dark:text-green-200' : 'bg-red-100 dark:bg-red-900/40 text-red-800 dark:text-red-200'}`}>
-                <p className="font-medium">{results[qIndex].isCorrect ? "Correct!" : "Incorrect"}</p>
-                <p className="mt-1 text-sm">{results[qIndex].explanation}</p>
+              <div className={`p-4 rounded-xl mt-3 border ${results[qIndex].isCorrect ? 'bg-emerald-500/10 border-emerald-500/20 text-emerald-800 dark:text-emerald-300' : 'bg-rose-500/10 border-rose-500/20 text-rose-800 dark:text-rose-300'}`}>
+                <p className="font-semibold text-sm">{results[qIndex].isCorrect ? "Correct!" : "Incorrect"}</p>
+                <p className="mt-1 text-xs sm:text-sm text-text-secondary">{results[qIndex].explanation}</p>
               </div>
             )}
           </div>
@@ -105,14 +105,14 @@ export default function TopicQuiz({ topic, progress, onQuizComplete }) {
         <button
           onClick={handleSubmit}
           disabled={submitting}
-          className="mt-8 w-full bg-blue-600 hover:bg-blue-700 text-white font-bold py-4 rounded-xl transition-colors disabled:opacity-70"
+          className="mt-8 w-full bg-primary-600 hover:bg-primary-500 text-white font-semibold py-3.5 px-6 rounded-xl transition-all shadow-sm disabled:opacity-60"
         >
           {submitting ? "Evaluating..." : "Submit Answers"}
         </button>
       ) : (
-        <div className="mt-8 text-center p-6 bg-gray-50 dark:bg-gray-900 rounded-xl">
-          <h4 className="text-2xl font-bold mb-2">Your Score: {score}%</h4>
-          <p className="text-gray-600 dark:text-gray-400 mb-4">
+        <div className="mt-8 text-center p-6 bg-surface-2 border border-border rounded-xl">
+          <h4 className="text-2xl font-display font-bold mb-2 text-text-primary">Your Score: {score}%</h4>
+          <p className="text-text-secondary text-sm mb-4">
             {score >= 70 ? "Great job! You passed the quiz." : "Keep studying and try again."}
           </p>
           <button
@@ -121,7 +121,7 @@ export default function TopicQuiz({ topic, progress, onQuizComplete }) {
               setAnswers(new Array(topic.quiz.length).fill(null));
               setResults(null);
             }}
-            className="px-6 py-2 border-2 border-blue-600 text-blue-600 dark:text-blue-400 font-semibold rounded-full hover:bg-blue-50 dark:hover:bg-blue-900/20 transition-colors"
+            className="px-6 py-2.5 border border-primary-500/40 text-primary-600 dark:text-primary-400 font-semibold text-sm rounded-xl hover:bg-primary-500/10 transition-colors"
           >
             Retake Quiz
           </button>

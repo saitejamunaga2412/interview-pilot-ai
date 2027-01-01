@@ -26,6 +26,7 @@ export const updateProfile = async (payload) => {
  */
 export const uploadProfilePhoto = async (file) => {
   const formData = new FormData();
+  formData.append("file", file);
   formData.append("photo", file);
 
   const response = await API.post("/profile/upload-photo", formData, {
@@ -43,6 +44,7 @@ export const uploadProfilePhoto = async (file) => {
  */
 export const uploadResume = async (file) => {
   const formData = new FormData();
+  formData.append("file", file);
   formData.append("resume", file);
 
   const response = await API.post("/profile/upload-resume", formData, {

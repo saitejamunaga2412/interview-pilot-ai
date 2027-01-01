@@ -43,8 +43,8 @@ function PerformanceChart({ history }) {
           (item) => item.overallScore
         ),
 
-        borderColor: "#4F46E5",
-        backgroundColor: "#4F46E5",
+        borderColor: "#704BFF",
+        backgroundColor: "#704BFF",
 
         borderWidth: 3,
 

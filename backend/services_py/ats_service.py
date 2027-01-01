@@ -8,6 +8,11 @@ from pypdf import PdfReader
 from core.database import get_database, to_object_id, serialize_doc
 from core.config import settings
 from .ai_provider import ai_provider
+from .resume_extractor import (
+    extract_document_text,
+    extract_structured_resume,
+    SKILL_SYNONYMS,
+)
 
 # Centralized Scoring Weights (Total = 1.00 / 100%)
 ATS_WEIGHTS = {
@@ -30,9 +35,16 @@ ROLE_KEYWORD_FRAMEWORK: Dict[str, Dict[str, List[str]]] = {
     },
     "ML Engineer": {
         "Languages": ["Python", "C++", "R", "SQL"],
-        "Machine Learning": ["Machine Learning", "Scikit-learn", "TensorFlow", "PyTorch", "Keras"],
-        "Libraries": ["Pandas", "NumPy", "Matplotlib", "Seaborn", "Hugging Face"],
-        "Engineering / Tools": ["Docker", "MLOps", "Model Evaluation", "Computer Vision", "NLP", "Feature Engineering", "Git"]
+        "Machine Learning": ["Machine Learning", "Scikit-learn", "TensorFlow", "PyTorch", "Keras", "XGBoost"],
+        "Generative AI & LLMs": ["LLMs", "RAG", "LangChain", "Prompt Engineering", "Hugging Face", "Embeddings"],
+        "Libraries": ["Pandas", "NumPy", "Feature Engineering", "Vector Databases"],
+        "Engineering / Tools": ["Docker", "Model Evaluation", "Computer Vision", "NLP", "Git", "FastAPI"]
+    },
+    "Generative AI Engineer": {
+        "Languages": ["Python", "TypeScript", "SQL"],
+        "Generative AI & LLMs": ["Generative AI", "LLMs", "RAG", "LangChain", "LlamaIndex", "Prompt Engineering", "Fine-Tuning", "Embeddings", "Vector Databases", "Gemini API", "OpenAI API"],
+        "Backend & APIs": ["FastAPI", "REST API", "Docker", "PostgreSQL", "MongoDB"],
+        "Engineering / Tools": ["Git", "Pytest", "CI/CD", "Model Evaluation"]
     },
     "Data Scientist": {
         "Languages": ["Python", "SQL", "R"],
@@ -79,42 +91,20 @@ class AtsService:
 
     @classmethod
     def extract_text_from_bytes(cls, file_bytes: bytes, filename: str) -> str:
-        """Extract readable text from PDF or DOCX binary bytes."""
-        text = ""
-        filename_lower = filename.lower()
-
-        if filename_lower.endswith(".pdf"):
-            try:
-                reader = PdfReader(io.BytesIO(file_bytes))
-                for page in reader.pages:
-                    page_text = page.extract_text()
-                    if page_text:
-                        text += page_text + "\n"
-            except Exception as e:
-                raise ValueError(f"Corrupted or unreadable PDF: {str(e)}")
-
-        elif filename_lower.endswith(".docx"):
-            try:
-                with zipfile.ZipFile(io.BytesIO(file_bytes)) as z:
-                    xml_content = z.read("word/document.xml")
-                    tree = ET.fromstring(xml_content)
-                    paragraphs = []
-                    for node in tree.iter():
-                        if node.tag.endswith("p"):
-                            texts = [child.text for child in node.iter() if child.tag.endswith("t") and child.text]
-                            if texts:
-                                paragraphs.append("".join(texts))
-                    text = "\n".join(paragraphs)
-            except Exception as e:
-                raise ValueError(f"Corrupted or unreadable DOCX: {str(e)}")
-        else:
-            raise ValueError("Unsupported file format. Please upload a PDF or DOCX file.")
-
-        clean_text = text.strip()
-        if len(clean_text) < 40:
-            raise ValueError("The uploaded document contains insufficient or unreadable text. Please ensure it is not scanned or empty.")
-
-        return clean_text
+        """Extract readable text from PDF or DOCX binary bytes with scanned-PDF detection."""
+        doc_res = extract_document_text(file_bytes, filename)
+        status_flag = doc_res.get("extractionStatus")
+        if status_flag == "SCANNED_PDF_DETECTED":
+            raise ValueError(
+                "Scanned image-only PDF detected: no selectable text layer was found. "
+                "Please upload a text-based PDF or DOCX file."
+            )
+        if status_flag != "OK" or len(doc_res.get("text", "").strip()) < 40:
+            raise ValueError(
+                "The uploaded document contains insufficient or unreadable text. "
+                "Please ensure it is not scanned or empty."
+            )
+        return doc_res["text"]
 
     @classmethod
     def resolve_target_role(cls, role_input: Optional[str], user_doc: Optional[Dict[str, Any]]) -> str:
@@ -284,12 +274,21 @@ class AtsService:
         missing_kws = []
         keyword_categories: Dict[str, Dict[str, List[str]]] = {}
 
+        # Build reverse synonym map: Canonical -> [aliases]
+        canonical_aliases: Dict[str, List[str]] = {}
+        for alias, canonical in SKILL_SYNONYMS.items():
+            canonical_aliases.setdefault(canonical.lower(), []).append(alias.lower())
+
         for cat_name, kw_list in role_kw_dict.items():
             cat_detected = []
             cat_missing = []
             for kw in kw_list:
-                pattern = r"\b" + re.escape(kw.lower()) + r"\b"
-                if re.search(pattern, lower_text):
+                terms_to_check = [kw.lower()] + canonical_aliases.get(kw.lower(), [])
+                matched_kw = any(
+                    re.search(rf"(?<![a-z0-9_+#.]){re.escape(t)}(?![a-z0-9_+#.])", lower_text)
+                    for t in terms_to_check
+                )
+                if matched_kw:
                     cat_detected.append(kw)
                     if kw not in detected_kws:
                         detected_kws.append(kw)
@@ -635,20 +634,99 @@ Output valid JSON matching this schema:
         return overall, final_scores
 
     @classmethod
+    def match_job_description(
+        cls,
+        resume_text: str,
+        detected_keywords: List[str],
+        job_description: Optional[str]
+    ) -> Optional[Dict[str, Any]]:
+        """Compare resume content and detected keywords against provided job description."""
+        if not job_description or not str(job_description).strip():
+            return None
+
+        jd_text = str(job_description).strip()
+        jd_lower = jd_text.lower()
+        resume_lower = resume_text.lower()
+
+        # Extract skills from job description using role keywords framework
+        all_potential_kws = set()
+        for kw_dict in ROLE_KEYWORD_FRAMEWORK.values():
+            for kw_list in kw_dict.values():
+                for kw in kw_list:
+                    all_potential_kws.add(kw)
+
+        jd_required_skills = []
+        for kw in sorted(all_potential_kws):
+            pattern = r"\b" + re.escape(kw.lower()) + r"\b"
+            if re.search(pattern, jd_lower):
+                jd_required_skills.append(kw)
+
+        matched = []
+        partially_represented = []
+        missing = []
+
+        resume_skills_lower = [k.lower() for k in detected_keywords]
+
+        for req in jd_required_skills:
+            req_lower = req.lower()
+            pattern = r"\b" + re.escape(req_lower) + r"\b"
+            if req_lower in resume_skills_lower or re.search(pattern, resume_lower):
+                matched.append(req)
+            else:
+                # Check if partial representation exists (e.g. "React" in "Next.js" or "SQL" in "PostgreSQL")
+                partial_match = any(req_lower in s or s in req_lower for s in resume_skills_lower)
+                if partial_match:
+                    partially_represented.append(req)
+                else:
+                    missing.append(req)
+
+        total_reqs = len(jd_required_skills)
+        if total_reqs > 0:
+            match_score = int(round((len(matched) + (len(partially_represented) * 0.5)) / total_reqs * 100))
+        else:
+            match_score = 100 if len(detected_keywords) > 0 else 50
+
+        match_score = max(0, min(100, match_score))
+
+        return {
+            "has_job_description": True,
+            "required_skills_count": total_reqs,
+            "matched_skills": matched,
+            "partially_represented_skills": partially_represented,
+            "missing_skills": missing,
+            "match_score": match_score,
+            "advice": "Truthful recommendation: add missing skills ONLY if you have actual hands-on competence with them. Never fabricate work experience or project accomplishments."
+        }
+
+    @classmethod
     async def analyze_resume(
         cls,
         user_id: str,
         file_bytes: bytes,
         filename: str,
-        target_role_input: Optional[str] = None
+        target_role_input: Optional[str] = None,
+        job_description: Optional[str] = None
     ) -> Dict[str, Any]:
         """Complete ATS workflow: text extraction, deterministic audit, Gemini analysis, score calculation, and persistence."""
         db = get_database()
         user_oid = to_object_id(user_id)
         user_doc = await db["users"].find_one({"_id": user_oid}) if user_oid else None
 
-        # 1. Text extraction & validation
-        resume_text = cls.extract_text_from_bytes(file_bytes, filename)
+        # 1. Text extraction & structured parsing
+        doc_result = extract_document_text(file_bytes, filename)
+        status_flag = doc_result.get("extractionStatus")
+        if status_flag == "SCANNED_PDF_DETECTED":
+            raise ValueError(
+                "Scanned image-only PDF detected: no selectable text layer was found. "
+                "Please upload a text-based PDF or DOCX file."
+            )
+        if status_flag != "OK" or len(doc_result.get("text", "").strip()) < 40:
+            raise ValueError(
+                "The uploaded document contains insufficient or unreadable text. "
+                "Please ensure it is not scanned or empty."
+            )
+        resume_text = doc_result["text"]
+        structured_doc = extract_structured_resume(doc_result)
         target_role = cls.resolve_target_role(target_role_input, user_doc)
 
         # 2. Deterministic analysis
@@ -755,6 +833,9 @@ Output valid JSON matching this schema:
                     "suggested_structure": wb["suggested_structure"]
                 })
 
+        # 7.5. Job description match analysis if provided
+        jd_match = cls.match_job_description(resume_text, det["detected_keywords"], job_description)
+
         created_at = datetime.utcnow()
         analysis_payload = {
             "overall_score": overall_score,
@@ -768,7 +849,13 @@ Output valid JSON matching this schema:
             "strengths": strengths,
             "recommendations": recommendations,
             "bullet_improvements": bullet_improvements,
+            "job_description_match": jd_match,
             "normalized_resume": det["parsed"].get("normalized_resume", {}),
+            "fieldStatuses": structured_doc.get("fieldStatuses", {}),
+            "categorizedSkills": structured_doc.get("categorizedSkills", {}),
+            "skillEvidence": structured_doc.get("skillEvidence", []),
+            "inferredSkills": structured_doc.get("inferredSkills", []),
+            "extractionDiagnostics": structured_doc.get("extractionDiagnostics", {}),
             "word_count": det["parsed"]["word_count"]
         }
 
@@ -777,6 +864,7 @@ Output valid JSON matching this schema:
             "userId": user_id,
             "filename": filename,
             "targetRole": target_role,
+            "jobDescription": str(job_description).strip() if job_description and str(job_description).strip() else None,
             "overallScore": overall_score,
             "categoryScores": normalized_scores,
             "analysis": analysis_payload,

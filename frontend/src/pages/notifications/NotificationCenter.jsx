@@ -159,21 +159,21 @@ export default function NotificationCenter() {
   const getTypeIcon = (type) => {
     switch (type) {
       case "coding":
-        return <Code2 className="w-4 h-4 text-indigo-400" />;
+        return <Code2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />;
       case "aptitude":
-        return <Brain className="w-4 h-4 text-amber-400" />;
+        return <Brain className="w-4 h-4 text-amber-600 dark:text-amber-400" />;
       case "interview":
-        return <Sparkles className="w-4 h-4 text-cyan-400" />;
+        return <Sparkles className="w-4 h-4 text-cyan-600 dark:text-cyan-400" />;
       case "resume":
-        return <FileText className="w-4 h-4 text-emerald-400" />;
+        return <FileText className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />;
       case "learning":
-        return <BookOpen className="w-4 h-4 text-purple-400" />;
+        return <BookOpen className="w-4 h-4 text-purple-600 dark:text-purple-400" />;
       case "achievement":
-        return <Award className="w-4 h-4 text-yellow-400" />;
+        return <Award className="w-4 h-4 text-amber-600 dark:text-yellow-400" />;
       case "reminder":
-        return <Clock className="w-4 h-4 text-blue-400" />;
+        return <Clock className="w-4 h-4 text-blue-600 dark:text-blue-400" />;
       default:
-        return <Sparkles className="w-4 h-4 text-primary-400" />;
+        return <Sparkles className="w-4 h-4 text-primary-600 dark:text-primary-400" />;
     }
   };
 
@@ -195,7 +195,7 @@ export default function NotificationCenter() {
               Notifications
             </h1>
             {unreadCount > 0 && (
-              <span className="px-2.5 py-0.5 rounded-full bg-primary-500/20 text-primary-300 font-mono text-xs font-bold border border-primary-500/30">
+              <span className="px-2.5 py-0.5 rounded-full bg-primary-500/15 text-primary-700 dark:text-primary-300 font-mono text-xs font-bold border border-primary-500/30">
                 {unreadCount} unread
               </span>
             )}
@@ -211,7 +211,7 @@ export default function NotificationCenter() {
             onClick={handleMarkAllRead}
             className="self-start sm:self-auto px-4 py-2 rounded-xl bg-surface-2 hover:bg-surface-hover border border-border text-xs font-semibold text-text-primary flex items-center gap-2 transition-colors cursor-pointer shadow-sm"
           >
-            <CheckCheck className="w-4 h-4 text-primary-400" />
+            <CheckCheck className="w-4 h-4 text-primary-600 dark:text-primary-400" />
             <span>Mark all as read</span>
           </button>
         )}
@@ -255,7 +255,7 @@ export default function NotificationCenter() {
       ) : notifications.length === 0 ? (
         <div className="py-16 text-center rounded-2xl border border-border bg-surface p-8 space-y-4 shadow-sm">
           <div className="w-12 h-12 rounded-2xl bg-surface-2 text-text-muted mx-auto flex items-center justify-center border border-border">
-            <CheckCircle2 className="w-6 h-6 text-emerald-400" />
+            <CheckCircle2 className="w-6 h-6 text-emerald-600 dark:text-emerald-400" />
           </div>
           <h3 className="text-sm font-bold text-text-primary">All caught up!</h3>
           <p className="text-xs text-text-secondary max-w-sm mx-auto">
@@ -265,9 +265,9 @@ export default function NotificationCenter() {
             <button
               type="button"
               onClick={handleTriggerSample}
-              className="px-4 py-2 rounded-xl bg-primary-600/15 hover:bg-primary-600/25 border border-primary-500/30 text-primary-300 font-bold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer"
+              className="px-4 py-2 rounded-xl bg-primary-600/10 hover:bg-primary-600/20 border border-primary-500/30 text-primary-700 dark:text-primary-300 font-bold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer"
             >
-              <Sparkles className="w-3.5 h-3.5 text-primary-400" />
+              <Sparkles className="w-3.5 h-3.5 text-primary-600 dark:text-primary-400" />
               <span>Trigger Practice Alert</span>
             </button>
           </div>

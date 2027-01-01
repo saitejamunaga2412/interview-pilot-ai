@@ -13,18 +13,22 @@ export const ConfirmDialog = ({
   cancelText = "Cancel",
   variant = 'primary',
   isLoading = false,
+  children,
 }) => {
   return (
     <Modal isOpen={isOpen} onClose={onClose} title={title}>
-      {description && <p className="text-sm text-text-secondary mb-6">{description}</p>}
-      <Stack direction="row" justify="end" spacing="md">
-        <Button variant="ghost" onClick={onClose} disabled={isLoading}>
-          {cancelText}
-        </Button>
-        <Button variant={variant} onClick={onConfirm} isLoading={isLoading}>
-          {confirmText}
-        </Button>
-      </Stack>
+      {description && <p className="text-sm text-text-secondary mb-4 leading-relaxed">{description}</p>}
+      {children}
+      <div className="pt-2">
+        <Stack direction="row" justify="end" spacing="md">
+          <Button variant="ghost" onClick={onClose} disabled={isLoading}>
+            {cancelText}
+          </Button>
+          <Button variant={variant} onClick={onConfirm} isLoading={isLoading}>
+            {confirmText}
+          </Button>
+        </Stack>
+      </div>
     </Modal>
   );
 };

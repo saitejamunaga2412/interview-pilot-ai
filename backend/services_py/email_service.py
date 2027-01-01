@@ -49,6 +49,31 @@ class EmailService:
         usr = env_vals.get("SMTP_USER") or settings.SMTP_USER
         return bool(pwd and usr)
 
+    async def send_email_async(
+        self,
+        to_email: str,
+        subject: str,
+        html_content: str,
+        text_content: Optional[str] = None,
+        unsubscribe_url: Optional[str] = None,
+        is_security: bool = False,
+        recipient_name: Optional[str] = None,
+        live_smtp: bool = False,
+    ) -> Dict[str, Any]:
+        """Offload blocking synchronous SMTP dispatch onto a worker thread."""
+        import asyncio
+        return await asyncio.to_thread(
+            self.send_email,
+            to_email=to_email,
+            subject=subject,
+            html_content=html_content,
+            text_content=text_content,
+            unsubscribe_url=unsubscribe_url,
+            is_security=is_security,
+            recipient_name=recipient_name,
+            live_smtp=live_smtp,
+        )
+
     def send_email(
         self,
         to_email: str,

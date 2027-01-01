@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../hooks/useAuth';
-import { useTheme } from '../../contexts/ThemeContext';
+import { useTheme } from '../../contexts/ThemeProvider';
 import api from '../../services/api';
 import { FaMoon, FaSun, FaDesktop, FaBell, FaGlobe, FaPalette, FaSpinner, FaShieldAlt, FaBullhorn, FaCalendarDay, FaChartLine, FaLock, FaCheck, FaClock, FaEnvelope, FaKey, FaEye, FaEyeSlash } from 'react-icons/fa';
 
@@ -644,9 +644,10 @@ export default function Settings() {
                 />
                 <button
                   type="button"
-                  onClick={() => setShowCurrentPassword(!showCurrentPassword)}
+                  onClick={() => setShowCurrentPassword((prev) => !prev)}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary p-1 cursor-pointer"
-                  aria-label="Toggle current password visibility"
+                  aria-label={showCurrentPassword ? "Hide current password" : "Show current password"}
+                  aria-pressed={showCurrentPassword}
                 >
                   {showCurrentPassword ? <FaEyeSlash size={13} /> : <FaEye size={13} />}
                 </button>
@@ -673,9 +674,10 @@ export default function Settings() {
                 />
                 <button
                   type="button"
-                  onClick={() => setShowNewPassword(!showNewPassword)}
+                  onClick={() => setShowNewPassword((prev) => !prev)}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary p-1 cursor-pointer"
-                  aria-label="Toggle new password visibility"
+                  aria-label={showNewPassword ? "Hide new password" : "Show new password"}
+                  aria-pressed={showNewPassword}
                 >
                   {showNewPassword ? <FaEyeSlash size={13} /> : <FaEye size={13} />}
                 </button>
@@ -706,9 +708,10 @@ export default function Settings() {
                 />
                 <button
                   type="button"
-                  onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                  onClick={() => setShowConfirmPassword((prev) => !prev)}
                   className="absolute right-3 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary p-1 cursor-pointer"
-                  aria-label="Toggle confirm password visibility"
+                  aria-label={showConfirmPassword ? "Hide confirm password" : "Show confirm password"}
+                  aria-pressed={showConfirmPassword}
                 >
                   {showConfirmPassword ? <FaEyeSlash size={13} /> : <FaEye size={13} />}
                 </button>

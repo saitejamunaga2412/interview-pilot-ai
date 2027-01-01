@@ -54,9 +54,9 @@ export function useProfileData() {
     };
   }, []);
 
-  const loadProfile = useCallback(async () => {
+  const loadProfile = useCallback(async (silent = false) => {
     try {
-      setLoading(true);
+      if (!silent) setLoading(true);
       const response = await getProfile();
       if (response?.success) {
         const u = response.data?.user || response.data;
@@ -71,7 +71,7 @@ export function useProfileData() {
       console.error(error);
       showToast("error", "Failed to load profile.");
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, [showToast]);
 

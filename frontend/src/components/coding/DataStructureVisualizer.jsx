@@ -5,7 +5,7 @@ import { motion } from 'framer-motion';
 export const DataStructureVisualizer = ({ type, data, activeIndices = [], pointers = {} }) => {
   if (type === 'Array' || type === 'String') {
     return (
-      <div className="flex flex-wrap gap-2 justify-center items-center p-6 bg-slate-900 rounded-xl overflow-x-auto min-h-[120px]">
+      <div className="flex flex-wrap gap-2 justify-center items-center p-6 bg-surface-2 border border-border rounded-2xl overflow-x-auto min-h-[120px]">
         {data.map((item, idx) => {
           const isActive = activeIndices.includes(idx);
           // Check for pointers pointing to this index (e.g. { "i": 0, "j": 4 })
@@ -20,7 +20,7 @@ export const DataStructureVisualizer = ({ type, data, activeIndices = [], pointe
                       key={p}
                       initial={{ y: -5, opacity: 0 }}
                       animate={{ y: 0, opacity: 1 }}
-                      className="bg-indigo-500 text-white text-[10px] font-bold px-1.5 py-0.5 rounded"
+                      className="bg-primary-600 text-white text-[10px] font-bold px-1.5 py-0.5 rounded shadow-xs"
                     >
                       {p} ↓
                     </motion.div>
@@ -31,16 +31,16 @@ export const DataStructureVisualizer = ({ type, data, activeIndices = [], pointe
               <motion.div 
                 animate={{ 
                   scale: isActive ? 1.1 : 1,
-                  backgroundColor: isActive ? '#4f46e5' : '#1e293b',
-                  borderColor: isActive ? '#818cf8' : '#334155'
+                  backgroundColor: isActive ? '#704BFF' : 'var(--color-surface, #211F29)',
+                  borderColor: isActive ? '#A18BFF' : 'var(--color-border, #333)'
                 }}
-                className={`w-12 h-12 flex items-center justify-center rounded-lg border-2 font-mono text-lg font-bold shadow-lg
-                  ${isActive ? 'text-white shadow-indigo-500/50 z-10' : 'text-slate-300'}`}
+                className={`w-12 h-12 flex items-center justify-center rounded-xl border-2 font-mono text-base font-bold shadow-xs
+                  ${isActive ? 'text-white shadow-primary-500/40 z-10' : 'text-text-primary'}`}
               >
                 {item}
               </motion.div>
               
-              <div className="text-[10px] text-slate-500 mt-2 font-mono">{idx}</div>
+              <div className="text-[10px] text-text-muted mt-2 font-mono">{idx}</div>
             </div>
           );
         })}
@@ -50,7 +50,7 @@ export const DataStructureVisualizer = ({ type, data, activeIndices = [], pointe
 
   // Placeholder for Trees/Graphs
   return (
-    <div className="flex items-center justify-center p-8 bg-slate-900 rounded-xl text-slate-500 font-mono text-sm border border-slate-800 border-dashed">
+    <div className="flex items-center justify-center p-8 bg-surface-2 rounded-2xl text-text-muted font-mono text-xs border border-border border-dashed">
        {type} Visualizer Engine (Engine Ready for Expansion)
     </div>
   );

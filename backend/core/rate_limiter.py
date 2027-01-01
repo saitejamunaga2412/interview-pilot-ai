@@ -11,25 +11,50 @@ class RateLimiterMiddleware(BaseHTTPMiddleware):
     Protects login/registration from brute-force and AI/Execution endpoints from quota exhaustion.
     """
     _instance = None
+    _instances = set()
+
+    MAX_RATE_LIMIT_KEYS = 5000
 
     def __init__(self, app):
         super().__init__(app)
-        # Stores IP -> list of request timestamps
+        # Stores key -> list of request timestamps
         self.requests = defaultdict(list)
         self.last_cleanup = time.time()
+        RateLimiterMiddleware._instances.add(self)
         RateLimiterMiddleware._instance = self
 
     @classmethod
     def clear_requests(cls):
-        """Clears request history for test suite isolation."""
+        """Clears request history across all middleware instances for test suite isolation and graceful shutdown."""
+        for inst in list(cls._instances):
+            inst.requests.clear()
         if cls._instance:
             cls._instance.requests.clear()
 
     def get_client_ip(self, request: Request) -> str:
-        forwarded = request.headers.get("X-Forwarded-For")
-        if forwarded:
-            return forwarded.split(",")[0].strip()
-        return request.client.host if request.client else "127.0.0.1"
+        """
+        Derives client IP address via shared CIDR-gated right-to-left X-Forwarded-For parser.
+        """
+        from .proxy_utils import get_client_ip as resolve_trusted_client_ip
+        return resolve_trusted_client_ip(request)
+
+    def get_client_identifier(self, request: Request) -> str:
+        """
+        Derives rate limit key:
+        - Authenticated user: auth:{sha256(token)[:16]} (prevents NAT collision and client spoofing)
+        - Guest / unauthenticated: ip:{client_ip}
+        Never trusts client-supplied body payloads (like userId).
+        """
+        auth_header = request.headers.get("Authorization") or request.headers.get("authorization")
+        if auth_header and isinstance(auth_header, str):
+            token = auth_header.strip()
+            if token.startswith("Bearer "):
+                token = token[7:].strip()
+            if len(token) > 10:
+                import hashlib
+                token_hash = hashlib.sha256(token.encode("utf-8")).hexdigest()[:16]
+                return f"auth:{token_hash}"
+        return f"ip:{self.get_client_ip(request)}"
 
     def is_authorized_test_bypass(self, request: Request) -> bool:
         """
@@ -43,6 +68,16 @@ class RateLimiterMiddleware(BaseHTTPMiddleware):
             return request.headers.get("x-test-client") == "interviewpilot-test-runner"
         return False
 
+    @staticmethod
+    def _normalize_path(path: str) -> str:
+        """Normalize singular/plural route mount aliases so they share one rate bucket."""
+        clean = (path or "").rstrip("/") or "/"
+        if clean == "/api/interviews" or clean.startswith("/api/interviews/"):
+            return "/api/interview" + clean[len("/api/interviews"):]
+        if clean == "/api/assessments" or clean.startswith("/api/assessments/"):
+            return "/api/assessment" + clean[len("/api/assessments"):]
+        return clean
+
     async def dispatch(self, request: Request, call_next):
         # Exclude static files, health checks, options preflights, and authorized test runners
         path = request.url.path
@@ -55,28 +90,53 @@ class RateLimiterMiddleware(BaseHTTPMiddleware):
             return await call_next(request)
 
         now = time.time()
-        # Periodic cleanup of timestamps older than 60s every 5 minutes
-        if now - self.last_cleanup > 300:
-            for ip in list(self.requests.keys()):
-                self.requests[ip] = [ts for ts in self.requests[ip] if now - ts < 60]
-                if not self.requests[ip]:
-                    del self.requests[ip]
+        # Periodic cleanup of timestamps older than 60s every 5 minutes or when table grows near cap
+        if (now - self.last_cleanup > 300) or (len(self.requests) >= self.MAX_RATE_LIMIT_KEYS):
+            for key in list(self.requests.keys()):
+                self.requests[key] = [ts for ts in self.requests[key] if now - ts < 60]
+                if not self.requests[key]:
+                    del self.requests[key]
+            # If still at or over limit, purge down to 90% capacity to provide headroom for incoming requests
+            if len(self.requests) >= self.MAX_RATE_LIMIT_KEYS:
+                target_size = int(self.MAX_RATE_LIMIT_KEYS * 0.9)
+                excess = len(self.requests) - target_size
+                for old_key in list(self.requests.keys())[:excess]:
+                    del self.requests[old_key]
             self.last_cleanup = now
 
-        client_ip = self.get_client_ip(request)
+        client_key = self.get_client_identifier(request)
+        normalized_path = self._normalize_path(path)
 
-        # Define window limits (per 60 seconds)
-        if path in ("/api/auth/login", "/api/auth/register"):
+        # Define window limits (per 60 seconds) across normalized singular/plural aliases
+        if normalized_path in (
+            "/api/auth/login",
+            "/api/auth/register",
+            "/api/auth/forgot-password",
+        ):
             max_requests = 30
-        elif path in ("/api/interview/generate", "/api/coding/execute", "/api/resume/upload", "/api/resume/analyze"):
+        elif (
+            normalized_path in (
+                "/api/interview/generate",
+                "/api/coding/execute",
+                "/api/coding/hint",
+                "/api/coding/submit",
+                "/api/coding/submissions",
+                "/api/company/mentor-chat",
+                "/api/career-advisor/roadmap",
+                "/api/resume/upload",
+                "/api/resume/analyze",
+                "/api/resume/ats/analyze",
+            )
+            or normalized_path.startswith("/api/assessment/")
+        ):
             max_requests = 45
-        elif path.startswith("/api/learning/teacher"):
+        elif normalized_path.startswith("/api/learning/teacher") or normalized_path.startswith("/api/learning/ai-teacher"):
             max_requests = 60
         else:
             max_requests = 200
 
         # Filter timestamps within last 60s
-        history = [ts for ts in self.requests[client_ip] if now - ts < 60]
+        history = [ts for ts in self.requests[client_key] if now - ts < 60]
         if len(history) >= max_requests:
             return JSONResponse(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -88,7 +148,7 @@ class RateLimiterMiddleware(BaseHTTPMiddleware):
             )
 
         history.append(now)
-        self.requests[client_ip] = history
+        self.requests[client_key] = history
 
         response = await call_next(request)
         return response

@@ -1,0 +1,21 @@
+{
+  "source_path": "d:/Interview-Pilot-AI/docs/audit-history/2026-09-26_notification_bug_fix_report.md",
+  "type": "DOC",
+  "confidence": "medium",
+  "manifest_override": false,
+  "title": "InterviewPilot AI — Notification System Bug Fix & Verification Report",
+  "summary": "Bug fix and verification report for notification list and unread count mismatch across FastAPI backend and React frontend.",
+  "scope": [
+    "notifications",
+    "FastAPI",
+    "React",
+    "MongoDB",
+    "NotificationCenter",
+    "TopProductBar",
+    "notification_service"
+  ],
+  "cross_refs": [],
+  "locked": false,
+  "precedence": null,
+  "notes": "Bug fix and verification report in docs/audit-history/; prose, code snippets, and test logs with no ADR, PRD, or SPEC signals."
+}

@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from "react";
 import { NavLink, useNavigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
+import { useAuthenticatedMediaUrl } from "../utils/useAuthenticatedMedia";
 import { FaCog, FaSignOutAlt, FaUserCircle, FaBell, FaBookmark, FaStickyNote, FaTrophy } from "react-icons/fa";
 
 function Navbar() {
@@ -8,6 +9,7 @@ function Navbar() {
   const { user, logout } = useAuth();
   const [dropdownOpen, setDropdownOpen] = useState(false);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
+  const { url: avatarBlobUrl } = useAuthenticatedMediaUrl(user?.profilePhoto);
   const [notifications, setNotifications] = useState([{ id: 1, text: "Welcome to InterviewPilot AI!", read: false }]);
   const dropdownRef = useRef(null);
   const notificationRef = useRef(null);
@@ -25,8 +27,8 @@ function Navbar() {
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     navigate("/login");
   };
 
@@ -90,18 +92,18 @@ function Navbar() {
           </button>
           
           {notificationsOpen && (
-            <div className="absolute right-0 mt-2 w-80 bg-white rounded-xl shadow-xl border border-gray-100 overflow-hidden z-50 animate-fadeIn">
-              <div className="p-3 bg-indigo-50 border-b border-indigo-100 flex justify-between items-center">
-                <span className="font-semibold text-indigo-900">Notifications</span>
-                <button className="text-xs text-indigo-600 hover:text-indigo-800">Mark all as read</button>
+            <div className="absolute right-0 mt-2 w-80 bg-surface text-text-primary rounded-xl shadow-xl border border-border overflow-hidden z-50 animate-fadeIn">
+              <div className="p-3 bg-surface-2 border-b border-border flex justify-between items-center">
+                <span className="font-semibold text-text-primary">Notifications</span>
+                <button className="text-xs text-primary-600 dark:text-primary-400 hover:underline">Mark all as read</button>
               </div>
               <div className="max-h-80 overflow-y-auto">
                 {notifications.length > 0 ? notifications.map(n => (
-                  <div key={n.id} className={`p-4 border-b border-gray-50 text-sm ${!n.read ? 'bg-indigo-50/30' : ''}`}>
+                  <div key={n.id} className={`p-4 border-b border-border text-sm ${!n.read ? 'bg-primary-500/5' : ''}`}>
                     {n.text}
                   </div>
                 )) : (
-                  <div className="p-4 text-sm text-gray-500 text-center">No notifications</div>
+                  <div className="p-4 text-sm text-text-muted text-center">No notifications</div>
                 )}
               </div>
             </div>
@@ -121,9 +123,9 @@ function Navbar() {
             onClick={(e) => { e.stopPropagation(); setDropdownOpen(!dropdownOpen); setNotificationsOpen(false); }}
             className="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-indigo-800 transition cursor-pointer"
           >
-            {user?.profilePhoto && !user.profilePhoto.includes("default-avatar") ? (
+            {avatarBlobUrl ? (
               <img 
-                src={user.profilePhoto} 
+                src={avatarBlobUrl} 
                 alt="Avatar" 
                 className="w-8 h-8 rounded-full object-cover border-2 border-indigo-500" 
                 onError={(e) => {
@@ -135,56 +137,56 @@ function Navbar() {
               />
             ) : null}
             <div 
-              className={`w-8 h-8 rounded-full bg-indigo-500 text-white flex items-center justify-center font-bold text-sm ${user?.profilePhoto && !user.profilePhoto.includes("default-avatar") ? "hidden" : ""}`}
+              className={`w-8 h-8 rounded-full bg-indigo-500 text-white flex items-center justify-center font-bold text-sm ${avatarBlobUrl ? "hidden" : ""}`}
             >
               {getInitials(user?.name).toUpperCase()}
             </div>
           </button>
 
           {dropdownOpen && (
-            <div className="absolute right-0 mt-2 w-64 bg-white rounded-xl shadow-xl border border-gray-100 py-2 z-50 animate-fadeIn">
-              <div className="px-4 py-3 border-b border-gray-100">
-                <p className="text-sm font-bold text-gray-900 truncate">{user?.name || "User"}</p>
-                <p className="text-xs text-gray-500 truncate">{user?.email || "No email"}</p>
+            <div className="absolute right-0 mt-2 w-64 bg-surface text-text-primary rounded-xl shadow-xl border border-border py-2 z-50 animate-fadeIn">
+              <div className="px-4 py-3 border-b border-border">
+                <p className="text-sm font-bold text-text-primary truncate">{user?.name || "User"}</p>
+                <p className="text-xs text-text-muted truncate">{user?.email || "No email"}</p>
               </div>
               
               <div className="py-2">
                 <button 
                   onClick={() => { setDropdownOpen(false); navigate('/profile'); }}
-                  className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-indigo-50 hover:text-indigo-600 flex items-center gap-2 transition-colors"
+                  className="w-full text-left px-4 py-2 text-sm text-text-secondary hover:bg-surface-hover hover:text-primary-600 dark:hover:text-primary-400 flex items-center gap-2 transition-colors"
                 >
-                  <FaUserCircle className="text-gray-400" /> Profile
+                  <FaUserCircle className="text-text-muted" /> Profile
                 </button>
                 <button 
                   onClick={() => { setDropdownOpen(false); navigate('/settings'); }}
-                  className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-indigo-50 hover:text-indigo-600 flex items-center gap-2 transition-colors"
+                  className="w-full text-left px-4 py-2 text-sm text-text-secondary hover:bg-surface-hover hover:text-primary-600 dark:hover:text-primary-400 flex items-center gap-2 transition-colors"
                 >
-                  <FaCog className="text-gray-400" /> Settings
+                  <FaCog className="text-text-muted" /> Settings
                 </button>
                 <button 
                   onClick={() => { setDropdownOpen(false); navigate('/bookmarks'); }}
-                  className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-indigo-50 hover:text-indigo-600 flex items-center gap-2 transition-colors"
+                  className="w-full text-left px-4 py-2 text-sm text-text-secondary hover:bg-surface-hover hover:text-primary-600 dark:hover:text-primary-400 flex items-center gap-2 transition-colors"
                 >
-                  <FaBookmark className="text-gray-400" /> Bookmarks
+                  <FaBookmark className="text-text-muted" /> Bookmarks
                 </button>
                 <button 
                   onClick={() => { setDropdownOpen(false); navigate('/notes'); }}
-                  className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-indigo-50 hover:text-indigo-600 flex items-center gap-2 transition-colors"
+                  className="w-full text-left px-4 py-2 text-sm text-text-secondary hover:bg-surface-hover hover:text-primary-600 dark:hover:text-primary-400 flex items-center gap-2 transition-colors"
                 >
-                  <FaStickyNote className="text-gray-400" /> Notes
+                  <FaStickyNote className="text-text-muted" /> Notes
                 </button>
                 <button 
                   onClick={() => { setDropdownOpen(false); navigate('/achievements'); }}
-                  className="w-full text-left px-4 py-2 text-sm text-gray-700 hover:bg-indigo-50 hover:text-indigo-600 flex items-center gap-2 transition-colors"
+                  className="w-full text-left px-4 py-2 text-sm text-text-secondary hover:bg-surface-hover hover:text-primary-600 dark:hover:text-primary-400 flex items-center gap-2 transition-colors"
                 >
-                  <FaTrophy className="text-gray-400" /> Achievements
+                  <FaTrophy className="text-text-muted" /> Achievements
                 </button>
-                <div className="border-t border-gray-100 my-1"></div>
+                <div className="border-t border-border my-1"></div>
                 <button 
                   onClick={() => { setDropdownOpen(false); handleLogout(); }}
-                  className="w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50 flex items-center gap-2 transition-colors"
+                  className="w-full text-left px-4 py-2 text-sm text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 flex items-center gap-2 transition-colors"
                 >
-                  <FaSignOutAlt className="text-red-400" /> Logout
+                  <FaSignOutAlt /> Logout
                 </button>
               </div>
             </div>

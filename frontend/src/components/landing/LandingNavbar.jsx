@@ -5,7 +5,7 @@ import {
   Menu, X, Sparkles, Sun, Moon, ArrowRight, 
   Terminal, ShieldCheck, Layers, Bot, Compass, CheckCircle2, LogOut 
 } from "lucide-react";
-import { useTheme } from "../../contexts/ThemeContext";
+import { useTheme } from "../../contexts/ThemeProvider";
 import { useAuth } from "../../hooks/useAuth";
 
 const navLinks = [
@@ -19,7 +19,7 @@ export default function LandingNavbar() {
   const [scrolled, setScrolled] = useState(false);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const { theme, toggleTheme } = useTheme();
-  const { isAuthenticated, logout } = useAuth();
+  const { isAuthenticated, authLoading, logout } = useAuth();
 
   useEffect(() => {
     const handleScroll = () => {
@@ -43,39 +43,39 @@ export default function LandingNavbar() {
       <header
         className={`fixed top-0 left-0 right-0 z-50 transition-all duration-300 ${
           scrolled
-            ? "py-3 bg-[#0B0F19]/90 backdrop-blur-xl border-b border-border/70 shadow-xl shadow-black/30"
+            ? "py-3 bg-surface/90 backdrop-blur-xl border-b border-border shadow-md"
             : "py-5 bg-transparent border-b border-transparent"
         }`}
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between">
           {/* Brand Identity */}
           <Link to="/" className="flex items-center gap-3 group">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-cyan-500 via-indigo-600 to-purple-600 flex items-center justify-center text-white font-extrabold text-sm shadow-md shadow-indigo-500/25 group-hover:scale-105 transition-transform">
+            <div className="w-9 h-9 rounded-xl bg-primary-600 flex items-center justify-center text-white font-extrabold text-sm shadow-sm shadow-primary-500/25 group-hover:scale-105 transition-transform">
               IP
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <span className="font-bold text-base tracking-tight text-white">
+                <span className="font-bold text-base tracking-tight text-text-primary font-display">
                   InterviewPilot
                 </span>
-                <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-cyan-500/15 text-cyan-400 border border-cyan-500/30">
+                <span className="text-[10px] font-mono font-bold px-1.5 py-0.5 rounded bg-primary-500/12 text-primary-700 dark:text-primary-300 border border-primary-500/25">
                   AI
                 </span>
               </div>
-              <span className="block text-[10px] text-text-muted font-mono tracking-wider uppercase -mt-0.5">
-                AI Placement Operating System
+              <span className="hidden sm:block text-[10px] text-text-muted font-mono tracking-wider uppercase -mt-0.5">
+                Placement Command Center
               </span>
             </div>
           </Link>
 
           {/* Desktop Navigation Links */}
-          <nav className="hidden md:flex items-center gap-1 bg-[#111726]/80 backdrop-blur-md px-4 py-1.5 rounded-full border border-border/70 shadow-inner">
+          <nav className="hidden md:flex items-center gap-1 bg-surface/85 backdrop-blur-md px-4 py-1.5 rounded-full border border-border shadow-sm">
             {navLinks.map((link) => (
               <a
                 key={link.label}
                 href={link.href}
                 onClick={(e) => handleScrollTo(e, link.href)}
-                className="px-3.5 py-1.5 rounded-full text-xs font-medium text-slate-300 hover:text-white hover:bg-white/5 transition-all"
+                className="px-3.5 py-1.5 rounded-full text-xs font-medium text-text-secondary hover:text-text-primary hover:bg-surface-hover transition-all"
               >
                 {link.label}
               </a>
@@ -93,7 +93,12 @@ export default function LandingNavbar() {
               {theme === "dark" ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}
             </button>
 
-            {isAuthenticated ? (
+            {authLoading ? (
+              <div className="flex items-center gap-2" aria-hidden="true">
+                <div className="w-16 h-8 rounded-xl bg-surface-hover/60 animate-pulse hidden sm:block" />
+                <div className="w-24 h-8 rounded-xl bg-surface-hover/80 animate-pulse" />
+              </div>
+            ) : isAuthenticated ? (
               <>
                 <button
                   type="button"
@@ -106,7 +111,7 @@ export default function LandingNavbar() {
 
                 <Link
                   to="/dashboard"
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-white bg-gradient-to-r from-cyan-500 via-indigo-600 to-purple-600 hover:opacity-95 shadow-md shadow-indigo-500/20 active:scale-95 transition-all cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-white bg-primary-600 hover:bg-primary-700 shadow-sm active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <span>Dashboard</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -116,14 +121,14 @@ export default function LandingNavbar() {
               <>
                 <Link
                   to="/login"
-                  className="hidden sm:inline-flex px-3.5 py-2 rounded-xl text-xs font-semibold text-slate-300 hover:text-white hover:bg-white/5 transition-colors cursor-pointer"
+                  className="hidden sm:inline-flex px-3.5 py-2 rounded-xl text-xs font-semibold text-text-secondary hover:text-text-primary hover:bg-surface-hover transition-colors cursor-pointer whitespace-nowrap"
                 >
                   Login
                 </Link>
 
                 <Link
                   to="/register"
-                  className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl text-xs font-semibold text-white bg-gradient-to-r from-cyan-500 via-indigo-600 to-purple-600 hover:opacity-95 shadow-md shadow-indigo-500/25 active:scale-95 transition-all cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-3.5 sm:px-4 py-2 rounded-xl text-xs font-semibold text-white bg-primary-600 hover:bg-primary-700 shadow-md shadow-primary-500/25 active:scale-95 transition-all cursor-pointer whitespace-nowrap shrink-0"
                 >
                   <span>Get Started</span>
                   <ArrowRight className="w-3.5 h-3.5" />
@@ -134,7 +139,7 @@ export default function LandingNavbar() {
             {/* Mobile Menu Toggle */}
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="md:hidden p-2 rounded-xl text-slate-300 hover:text-white hover:bg-white/5 cursor-pointer"
+              className="md:hidden p-2 rounded-xl text-text-secondary hover:text-text-primary hover:bg-surface-hover cursor-pointer"
               aria-label="Toggle navigation menu"
             >
               {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -151,7 +156,7 @@ export default function LandingNavbar() {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -10 }}
             transition={{ duration: 0.2 }}
-            className="fixed inset-x-0 top-16 z-40 bg-[#0B0F19]/95 border-b border-border/80 backdrop-blur-2xl p-6 md:hidden shadow-2xl"
+            className="fixed inset-x-0 top-16 z-40 bg-surface/95 border-b border-border backdrop-blur-2xl p-6 md:hidden shadow-2xl"
           >
             <nav className="flex flex-col gap-3">
               {navLinks.map((link) => (
@@ -159,19 +164,23 @@ export default function LandingNavbar() {
                   key={link.label}
                   href={link.href}
                   onClick={(e) => handleScrollTo(e, link.href)}
-                  className="px-4 py-3 rounded-xl text-sm font-medium text-slate-300 hover:text-white hover:bg-white/5 transition-colors"
+                  className="px-4 py-3 rounded-xl text-sm font-medium text-text-secondary hover:text-text-primary hover:bg-surface-hover transition-colors"
                 >
                   {link.label}
                 </a>
               ))}
 
-              <div className="pt-4 border-t border-border/60 flex flex-col gap-2">
-                {isAuthenticated ? (
+              <div className="pt-4 border-t border-border flex flex-col gap-2">
+                {authLoading ? (
+                  <div className="w-full py-4 flex justify-center" aria-hidden="true">
+                    <div className="w-32 h-8 rounded-xl bg-surface-hover/70 animate-pulse" />
+                  </div>
+                ) : isAuthenticated ? (
                   <>
                     <Link
                       to="/dashboard"
                       onClick={() => setMobileMenuOpen(false)}
-                      className="w-full text-center py-3 rounded-xl text-sm font-semibold text-white bg-gradient-to-r from-cyan-500 via-indigo-600 to-purple-600 shadow-md"
+                      className="w-full text-center py-3 rounded-xl text-sm font-semibold text-white bg-primary-600 hover:bg-primary-700 shadow-md"
                     >
                       Dashboard
                     </Link>
@@ -180,7 +189,7 @@ export default function LandingNavbar() {
                         setMobileMenuOpen(false);
                         logout();
                       }}
-                      className="w-full text-center py-3 rounded-xl text-sm font-semibold text-rose-400 hover:bg-rose-500/10 transition-colors"
+                      className="w-full text-center py-3 rounded-xl text-sm font-semibold text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors"
                     >
                       Sign Out
                     </button>
@@ -190,14 +199,14 @@ export default function LandingNavbar() {
                     <Link
                       to="/login"
                       onClick={() => setMobileMenuOpen(false)}
-                      className="w-full text-center py-3 rounded-xl text-sm font-semibold text-slate-300 hover:text-white hover:bg-white/5 transition-colors"
+                      className="w-full text-center py-3 rounded-xl text-sm font-semibold text-text-secondary hover:text-text-primary hover:bg-surface-hover transition-colors"
                     >
                       Login
                     </Link>
                     <Link
                       to="/register"
                       onClick={() => setMobileMenuOpen(false)}
-                      className="w-full text-center py-3 rounded-xl text-sm font-semibold text-white bg-gradient-to-r from-cyan-500 via-indigo-600 to-purple-600 shadow-md"
+                      className="w-full text-center py-3 rounded-xl text-sm font-semibold text-white bg-primary-600 hover:bg-primary-700 shadow-md"
                     >
                       Get Started
                     </Link>

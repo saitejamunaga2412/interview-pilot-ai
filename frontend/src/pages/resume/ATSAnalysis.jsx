@@ -1,47 +1,65 @@
 import React, { useState, useEffect, useRef } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { 
-  ChevronLeft, FileSearch, Sparkles, CheckCircle2, AlertTriangle, 
-  AlertCircle, ArrowRight, UploadCloud, FileText, Check, HelpCircle, 
+import {
+  ChevronLeft, FileSearch, Sparkles, CheckCircle2, AlertTriangle,
+  AlertCircle, ArrowRight, UploadCloud, FileText, Check, HelpCircle,
   RefreshCw, TrendingUp, Award, Clock, History, ExternalLink, ShieldAlert, Download
 } from 'lucide-react';
 import { useAuth } from '../../hooks/useAuth';
+import api from '../../services/api';
 import { Container } from '../../components/layout';
 import { Button } from '../../components/ui/Button';
 import { exportAtsReportPdf } from '../../services/reportService';
 
 const TARGET_ROLES = [
   "Software Engineer",
-  "ML Engineer",
-  "Data Scientist",
   "Full Stack Developer",
-  "Frontend Developer",
   "Backend Developer",
+  "Frontend Developer",
+  "ML Engineer",
+  "Generative AI Engineer",
+  "Data Scientist",
   "Data Analyst",
   "DevOps Engineer"
 ];
 
 export default function ATSAnalysis({ dataHook }) {
+  const navigate = useNavigate();
   const { user } = useAuth();
-  const { 
-    resumeData, 
-    atsAnalysis, 
-    atsHistory, 
-    atsLoading, 
-    atsAnalyzing, 
-    atsStep, 
-    atsError, 
-    runAtsAnalysis, 
-    navigateTo 
+  const {
+    resumeData,
+    atsAnalysis,
+    setAtsAnalysis,
+    atsHistory,
+    atsLoading,
+    atsAnalyzing,
+    atsStep,
+    atsError,
+    runAtsAnalysis,
+    navigateTo
   } = dataHook;
 
   const userProfileRole = user?.career?.targetRole || user?.targetRole || "";
   const [selectedRole, setSelectedRole] = useState(userProfileRole);
   const [selectedFile, setSelectedFile] = useState(null);
+  const [jobDescription, setJobDescription] = useState("");
+  const [showJdInput, setShowJdInput] = useState(false);
   const [dragActive, setDragActive] = useState(false);
   const [showHistory, setShowHistory] = useState(false);
   const [showImproveModal, setShowImproveModal] = useState(false);
+  const [learningRecs, setLearningRecs] = useState([]);
   const fileInputRef = useRef(null);
+
+  useEffect(() => {
+    let active = true;
+    api.get("/recommendations?context=resume&limit=3")
+      .then((res) => {
+        if (active) setLearningRecs(res.data?.data || []);
+      })
+      .catch(() => {});
+    return () => { active = false; };
+  }, [atsAnalysis]);
 
   useEffect(() => {
     if (userProfileRole && !selectedRole) {
@@ -78,7 +96,7 @@ export default function ATSAnalysis({ dataHook }) {
     if (!selectedRole) {
       return;
     }
-    runAtsAnalysis(selectedFile, selectedRole);
+    runAtsAnalysis(selectedFile, selectedRole, jobDescription);
   };
 
   const analysisData = atsAnalysis?.analysis || null;
@@ -114,14 +132,14 @@ export default function ATSAnalysis({ dataHook }) {
 
   return (
     <Container className="py-6 max-w-5xl space-y-6">
-      
+
       {/* Top Breadcrumb & Controls */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
         <div className="flex items-center gap-3">
-          <Button 
-            variant="ghost" 
-            size="sm" 
-            onClick={() => navigateTo("dashboard")} 
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => navigateTo("dashboard")}
             leftIcon={<ChevronLeft className="w-4 h-4" />}
             className="cursor-pointer"
           >
@@ -167,7 +185,15 @@ export default function ATSAnalysis({ dataHook }) {
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-3">
                 {atsHistory.map((item, idx) => (
-                  <div key={item._id || idx} className="p-3 rounded-xl border border-border bg-surface flex items-center justify-between text-xs">
+                  <div
+                    key={item._id || idx}
+                    onClick={() => {
+                      if (setAtsAnalysis) setAtsAnalysis(item);
+                      if (item.targetRole) setSelectedRole(item.targetRole);
+                      setShowHistory(false);
+                    }}
+                    className="p-3 rounded-xl border border-border bg-surface hover:bg-surface-2 transition-colors cursor-pointer flex items-center justify-between text-xs"
+                  >
                     <div>
                       <p className="font-bold text-text-primary">{item.targetRole}</p>
                       <p className="text-[10px] text-text-muted">{item.createdAt ? new Date(item.createdAt).toLocaleDateString() : "Saved"}</p>
@@ -188,15 +214,15 @@ export default function ATSAnalysis({ dataHook }) {
       {/* Upload & Role Control Panel */}
       <div className="p-5 sm:p-6 rounded-2xl border border-border bg-surface/90 shadow-sm backdrop-blur space-y-4">
         <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-center">
-          
+
           {/* File Picker Zone */}
           <div className="md:col-span-6">
-            <input 
+            <input
               ref={fileInputRef}
-              type="file" 
-              accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document" 
+              type="file"
+              accept=".pdf,.docx,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
               onChange={handleFileChange}
-              className="hidden" 
+              className="hidden"
             />
             <div
               onClick={() => fileInputRef.current?.click()}
@@ -205,10 +231,10 @@ export default function ATSAnalysis({ dataHook }) {
               onDragOver={handleDrag}
               onDrop={handleDrop}
               className={`p-4 rounded-xl border-2 border-dashed transition-all cursor-pointer flex items-center gap-3.5 ${
-                dragActive 
-                  ? "border-primary-500 bg-primary-500/10" 
-                  : selectedFile 
-                  ? "border-emerald-500/50 bg-emerald-500/5" 
+                dragActive
+                  ? "border-primary-500 bg-primary-500/10"
+                  : selectedFile
+                  ? "border-emerald-500/50 bg-emerald-500/5"
                   : "border-border hover:border-border-hover bg-surface-2/40"
               }`}
             >
@@ -217,7 +243,7 @@ export default function ATSAnalysis({ dataHook }) {
               </div>
               <div className="truncate flex-1">
                 <p className="text-xs font-semibold text-text-primary truncate">
-                  {selectedFile ? selectedFile.name : (resumeData?.name ? `Active: ${resumeData.name}` : "Upload Resume (PDF or DOCX)")}
+                  {selectedFile ? selectedFile.name : (resumeData?.name ? `Active: ${resumeData.name}` : "Upload Resume (PDF only)")}
                 </p>
                 <p className="text-[11px] text-text-muted mt-0.5">
                   {selectedFile ? `${(selectedFile.size / 1024).toFixed(1)} KB selected` : "Drag and drop or browse from computer (Max 5MB)"}
@@ -282,6 +308,31 @@ export default function ATSAnalysis({ dataHook }) {
           </div>
         </div>
 
+        {/* Optional Job Description Input Drawer */}
+        <div className="pt-2 border-t border-border/60">
+          <button
+            type="button"
+            onClick={() => setShowJdInput(!showJdInput)}
+            className="text-xs text-primary-500 dark:text-primary-400 hover:underline font-medium flex items-center gap-1.5 cursor-pointer"
+          >
+            <span>{showJdInput ? "▼ Hide Target Job Description (Optional)" : "▶ Paste Target Job Description for Skill Gap Matching (Optional)"}</span>
+          </button>
+          {showJdInput && (
+            <div className="mt-2 space-y-1.5">
+              <textarea
+                value={jobDescription}
+                onChange={(e) => setJobDescription(e.target.value)}
+                placeholder="Paste the target job description or requirements here to compare required skills against your resume..."
+                rows={3}
+                className="w-full bg-surface-2 border border-border rounded-xl p-3 text-xs text-text-primary placeholder:text-text-muted focus:outline-none focus:border-primary-500 transition-colors"
+              />
+              <p className="text-[10px] text-text-muted">
+                Extracts required competencies and categorizes into Matched, Partially Represented, and Missing requirements.
+              </p>
+            </div>
+          )}
+        </div>
+
         {atsError && (
           <div className="p-3 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300 text-xs flex items-center gap-2">
             <AlertCircle className="w-4 h-4 shrink-0" />
@@ -343,9 +394,9 @@ export default function ATSAnalysis({ dataHook }) {
               Upload your resume and select a target role above to calculate your authentic InterviewPilot AI ATS compatibility score.
             </p>
           </div>
-          <Button 
-            variant="primary" 
-            size="sm" 
+          <Button
+            variant="primary"
+            size="sm"
             onClick={() => fileInputRef.current?.click()}
             leftIcon={<UploadCloud className="w-4 h-4" />}
             className="cursor-pointer text-xs"
@@ -358,13 +409,13 @@ export default function ATSAnalysis({ dataHook }) {
       {/* Full ATS Analysis Results Dashboard */}
       {!atsAnalyzing && analysisData && (
         <div className="space-y-6 animate-fadeIn">
-          
+
           {/* Main Score Hero Card */}
           <div className="p-6 sm:p-8 rounded-3xl border border-border bg-gradient-to-br from-surface to-surface-2 shadow-xl relative overflow-hidden">
             <div className="absolute top-0 right-0 w-80 h-80 bg-primary-500/10 rounded-full blur-3xl pointer-events-none" />
 
             <div className="relative z-10 flex flex-col md:flex-row items-center justify-between gap-6">
-              
+
               <div className="space-y-2.5 text-center md:text-left">
                 <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-primary-500/10 border border-primary-500/30 text-primary-300 text-[11px] font-mono font-bold tracking-wider uppercase">
                   <Sparkles className="w-3.5 h-3.5 text-cyan-400" />
@@ -377,8 +428,8 @@ export default function ATSAnalysis({ dataHook }) {
                   Compatibility analysis based on the selected target role.
                 </p>
                 <p className="text-xs text-emerald-400/90 font-medium">
-                  {overallScore >= 80 
-                    ? "Your resume demonstrates strong technical depth and alignment with the selected target role." 
+                  {overallScore >= 80
+                    ? "Your resume demonstrates strong technical depth and alignment with the selected target role."
                     : "Your resume has several strengths but some improvements could increase its alignment with the selected role."}
                 </p>
                 <p className="text-[10px] text-text-muted italic pt-1">
@@ -451,7 +502,7 @@ export default function ATSAnalysis({ dataHook }) {
                     </div>
 
                     <div className="w-full h-1.5 rounded-full bg-surface-3 overflow-hidden">
-                      <div 
+                      <div
                         className={`h-full rounded-full transition-all duration-500 ${getScoreBarColor(score)}`}
                         style={{ width: `${!isInsufficient ? score : 0}%` }}
                       />
@@ -472,7 +523,7 @@ export default function ATSAnalysis({ dataHook }) {
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              
+
               {/* Detected Keywords */}
               <div className="p-4 rounded-xl border border-border/80 bg-surface-2/30 space-y-3">
                 <div className="flex items-center justify-between">
@@ -485,8 +536,8 @@ export default function ATSAnalysis({ dataHook }) {
                 <div className="flex flex-wrap gap-2 pt-1">
                   {analysisData.detected_keywords && analysisData.detected_keywords.length > 0 ? (
                     analysisData.detected_keywords.map((kw, i) => (
-                      <span 
-                        key={i} 
+                      <span
+                        key={i}
                         className="px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-300 border border-emerald-500/20 text-xs font-mono font-medium flex items-center gap-1.5"
                       >
                         <Check className="w-3 h-3 text-emerald-400" />
@@ -511,8 +562,8 @@ export default function ATSAnalysis({ dataHook }) {
                 <div className="flex flex-wrap gap-2 pt-1">
                   {analysisData.missing_keywords && analysisData.missing_keywords.length > 0 ? (
                     analysisData.missing_keywords.map((kw, i) => (
-                      <span 
-                        key={i} 
+                      <span
+                        key={i}
                         className="px-2.5 py-1 rounded-lg bg-amber-500/10 text-amber-300 border border-amber-500/20 text-xs font-mono font-medium flex items-center gap-1.5"
                       >
                         <span className="font-bold text-amber-400">!</span>
@@ -572,6 +623,110 @@ export default function ATSAnalysis({ dataHook }) {
               </div>
             )}
           </div>
+
+          {/* Job Description Match Section (if JD was provided) */}
+          {analysisData.job_description_match && (
+            <div className="p-5 sm:p-6 rounded-2xl border border-border bg-surface space-y-4">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-border/70 pb-3">
+                <div>
+                  <h3 className="text-sm font-bold text-text-primary font-display uppercase tracking-wider">JOB DESCRIPTION MATCHING</h3>
+                  <p className="text-[11px] text-text-muted">Direct requirement alignment against provided job description.</p>
+                </div>
+                <div className="flex items-center gap-2 self-start sm:self-auto">
+                  {analysisData.job_description_match.match_score !== null && analysisData.job_description_match.match_score !== undefined ? (
+                    <span className="text-xs font-mono font-bold text-primary-500 dark:text-primary-400 bg-primary-500/10 px-2.5 py-1 rounded-lg border border-primary-500/20">
+                      Match Score: {analysisData.job_description_match.match_score}%
+                    </span>
+                  ) : (
+                    <span className="text-xs font-mono font-bold text-amber-500 dark:text-amber-400 bg-amber-500/10 px-2.5 py-1 rounded-lg border border-amber-500/20">
+                      INSUFFICIENT EVIDENCE
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+                {/* Matched */}
+                <div className="p-3.5 rounded-xl border border-border bg-surface-2/40 space-y-2">
+                  <div className="flex items-center justify-between text-emerald-500 dark:text-emerald-400 font-bold">
+                    <span className="flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-emerald-500 inline-block" />
+                      <span>Matched Requirements</span>
+                    </span>
+                    <span className="font-mono">({analysisData.job_description_match.matched_skills?.length || 0})</span>
+                  </div>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {analysisData.job_description_match.matched_skills?.length > 0 ? (
+                      analysisData.job_description_match.matched_skills.map((s, i) => (
+                        <div key={i} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 font-mono text-[11px]">
+                          <span className="font-bold text-[9px] uppercase px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-700 dark:text-emerald-300">FOUND</span>
+                          <span className="font-medium text-text-primary">{s}</span>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="text-[11px] text-text-muted italic flex items-center gap-1.5 py-1">
+                        <span className="px-1.5 py-0.5 rounded bg-surface-3 text-[9px] font-mono font-bold text-text-muted uppercase">INSUFFICIENT EVIDENCE</span>
+                        <span>None detected in current resume</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Partially represented */}
+                <div className="p-3.5 rounded-xl border border-border bg-surface-2/40 space-y-2">
+                  <div className="flex items-center justify-between text-cyan-500 dark:text-cyan-400 font-bold">
+                    <span className="flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-cyan-500 inline-block" />
+                      <span>Partially Represented</span>
+                    </span>
+                    <span className="font-mono">({analysisData.job_description_match.partially_represented_skills?.length || 0})</span>
+                  </div>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {analysisData.job_description_match.partially_represented_skills?.length > 0 ? (
+                      analysisData.job_description_match.partially_represented_skills.map((s, i) => (
+                        <div key={i} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-cyan-500/10 text-cyan-600 dark:text-cyan-400 border border-cyan-500/20 font-mono text-[11px]">
+                          <span className="font-bold text-[9px] uppercase px-1.5 py-0.5 rounded bg-cyan-500/20 text-cyan-700 dark:text-cyan-300">PARTIALLY FOUND</span>
+                          <span className="font-medium text-text-primary">{s}</span>
+                        </div>
+                      ))
+                    ) : (
+                      <span className="text-[11px] text-text-muted italic py-1">None partially matched</span>
+                    )}
+                  </div>
+                </div>
+
+                {/* Missing */}
+                <div className="p-3.5 rounded-xl border border-border bg-surface-2/40 space-y-2">
+                  <div className="flex items-center justify-between text-rose-500 dark:text-rose-400 font-bold">
+                    <span className="flex items-center gap-1.5">
+                      <span className="w-2 h-2 rounded-full bg-rose-500 inline-block" />
+                      <span>Missing Requirements</span>
+                    </span>
+                    <span className="font-mono">({analysisData.job_description_match.missing_skills?.length || 0})</span>
+                  </div>
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {analysisData.job_description_match.missing_skills?.length > 0 ? (
+                      analysisData.job_description_match.missing_skills.map((s, i) => (
+                        <div key={i} className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 font-mono text-[11px]">
+                          <span className="font-bold text-[9px] uppercase px-1.5 py-0.5 rounded bg-rose-500/20 text-rose-700 dark:text-rose-300">NOT FOUND</span>
+                          <span className="font-medium text-text-primary">{s}</span>
+                        </div>
+                      ))
+                    ) : (
+                      <span className="text-[11px] text-emerald-500 dark:text-emerald-400 italic py-1">All JD requirements found in resume</span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              {analysisData.job_description_match.advice && (
+                <p className="text-[11px] text-text-muted italic border-t border-border/70 pt-2.5">
+                  <strong className="text-text-primary font-sans not-italic">Strategy Advice: </strong>
+                  {analysisData.job_description_match.advice}
+                </p>
+              )}
+            </div>
+          )}
 
           {/* Top Issues Identified with Evidence & How-To-Fix */}
           <div className="p-5 sm:p-6 rounded-2xl border border-border bg-surface space-y-4">
@@ -684,7 +839,7 @@ export default function ATSAnalysis({ dataHook }) {
 
           {/* Strengths & Recommendations */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            
+
             {/* Strengths */}
             <div className="p-5 rounded-2xl border border-border bg-surface space-y-3">
               <h3 className="text-xs font-bold text-text-primary uppercase tracking-wider font-mono flex items-center gap-2">
@@ -719,33 +874,70 @@ export default function ATSAnalysis({ dataHook }) {
 
           </div>
 
-          {/* Action CTA Bar */}
-          <div className="p-6 rounded-2xl border border-primary-500/30 bg-primary-950/40 flex flex-col sm:flex-row items-center justify-between gap-4">
+          {/* Action CTA Bar - Stage 8.1 Ecosystem Bridges */}
+          <div className="p-6 rounded-2xl border border-primary-500/30 bg-surface-2 flex flex-col sm:flex-row items-center justify-between gap-4">
             <div>
-              <h4 className="text-sm font-bold text-white">Ready to elevate your resume and interview preparation?</h4>
-              <p className="text-xs text-primary-200 mt-0.5">
-                Apply ATS improvements or practice questions tailored to your resume stack.
+              <h4 className="text-sm font-bold text-text-primary">Ready to elevate your resume and interview preparation?</h4>
+              <p className="text-xs text-text-secondary mt-0.5">
+                Apply structured ATS improvements and practice role-tailored interview rounds.
               </p>
             </div>
-            <div className="flex flex-wrap items-center gap-3 shrink-0">
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
               <Button
                 variant="outline"
+                size="sm"
                 onClick={() => setShowImproveModal(true)}
-                leftIcon={<Sparkles className="w-4 h-4 text-amber-300" />}
-                className="cursor-pointer text-xs font-bold border-amber-500/30 text-amber-300 hover:bg-amber-500/10"
+                leftIcon={<Sparkles className="w-3.5 h-3.5 text-amber-500" />}
+                className="cursor-pointer text-xs font-semibold border-amber-500/30 text-amber-600 dark:text-amber-400 hover:bg-amber-500/10"
               >
-                Improve My Resume
+                Improvement Checklist
               </Button>
               <Button
                 variant="primary"
+                size="sm"
                 onClick={() => window.location.href = `/interview?role=${encodeURIComponent(selectedRole)}&mode=resume&fromResume=true`}
-                leftIcon={<Sparkles className="w-4 h-4 text-cyan-300" />}
-                className="cursor-pointer shadow-lg shadow-primary-500/20 text-xs font-bold"
+                leftIcon={<Sparkles className="w-3.5 h-3.5 text-cyan-300" />}
+                className="cursor-pointer shadow-md shadow-primary-500/20 text-xs font-bold"
               >
-                Practice Interview From Resume
+                Practice Interview
               </Button>
             </div>
           </div>
+
+          {learningRecs.length > 0 && (
+            <div className="p-5 rounded-2xl bg-surface border border-border space-y-3">
+              <div className="flex items-center justify-between">
+                <h3 className="text-sm font-bold text-text-primary flex items-center gap-2">
+                  <Sparkles className="w-4 h-4 text-primary-600 dark:text-primary-400" />
+                  Recommended Learning & Projects to Close Resume Gaps
+                </h3>
+                <span className="text-xs text-text-muted">Connected to Learning Hub</span>
+              </div>
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
+                {learningRecs.map((rec, idx) => (
+                  <div key={rec.id || idx} className="p-3.5 rounded-xl bg-surface-2 border border-border flex flex-col justify-between gap-2 text-xs">
+                    <div className="space-y-1">
+                      <span className="font-semibold text-text-primary block">{rec.title}</span>
+                      <p className="text-text-secondary line-clamp-2">{rec.why || rec.reason}</p>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => {
+                        if (rec.route?.startsWith("/resume")) {
+                          navigateTo("improve");
+                        } else {
+                          navigate(rec.route || "/learning");
+                        }
+                      }}
+                    >
+                      {rec.actionLabel || "Study Topic"}
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
 
         </div>
       )}
@@ -765,7 +957,7 @@ export default function ATSAnalysis({ dataHook }) {
                   <Sparkles className="w-4 h-4 text-cyan-400" />
                   <h3 className="text-sm font-bold text-text-primary font-display">Improve Your Resume Checklist</h3>
                 </div>
-                <button 
+                <button
                   onClick={() => setShowImproveModal(false)}
                   className="text-text-muted hover:text-text-primary text-xs font-mono"
                 >
@@ -796,17 +988,17 @@ export default function ATSAnalysis({ dataHook }) {
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2 border-t border-border/70">
-                <Button 
-                  variant="outline" 
-                  size="sm" 
+                <Button
+                  variant="outline"
+                  size="sm"
                   onClick={() => setShowImproveModal(false)}
                   className="text-xs"
                 >
                   Got It
                 </Button>
-                <Button 
-                  variant="primary" 
-                  size="sm" 
+                <Button
+                  variant="primary"
+                  size="sm"
                   onClick={() => {
                     setShowImproveModal(false);
                     fileInputRef.current?.click();

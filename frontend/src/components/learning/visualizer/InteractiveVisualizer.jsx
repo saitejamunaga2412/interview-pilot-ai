@@ -12,12 +12,13 @@ import TreeVisualizer from "./TreeVisualizer";
 import HashMapVisualizer from "./HashMapVisualizer";
 
 export default function InteractiveVisualizer({ data }) {
-  if (!data || typeof data !== "object") return null;
+  const isValidData = Boolean(data && typeof data === "object");
+  const safeData = isValidData ? data : {};
 
-  const type = (data.type || "array_traversal").toLowerCase();
-  const title = data.title || formatTypeTitle(type);
-  const steps = Array.isArray(data.steps) && data.steps.length > 0 ? data.steps : [
-    { description: "Initial State", array: data.initial || data.data || [10, 20, 30, 40] }
+  const type = (safeData.type || "array_traversal").toLowerCase();
+  const title = safeData.title || formatTypeTitle(type);
+  const steps = Array.isArray(safeData.steps) && safeData.steps.length > 0 ? safeData.steps : [
+    { description: "Initial State", array: safeData.initial || safeData.data || [10, 20, 30, 40] }
   ];
 
   const [currentStep, setCurrentStep] = useState(0);
@@ -28,6 +29,14 @@ export default function InteractiveVisualizer({ data }) {
 
   // Auto playback
   useEffect(() => {
+    if (!isValidData) {
+      if (timerRef.current) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
+      return undefined;
+    }
+
     if (isPlaying) {
       const delay = Math.round(1800 / speed);
       timerRef.current = setInterval(() => {
@@ -50,7 +59,9 @@ export default function InteractiveVisualizer({ data }) {
         clearInterval(timerRef.current);
       }
     };
-  }, [isPlaying, speed, steps.length]);
+  }, [isValidData, isPlaying, speed, steps.length]);
+
+  if (!isValidData) return null;
 
   const handlePlayPause = () => {
     if (isPlaying) {

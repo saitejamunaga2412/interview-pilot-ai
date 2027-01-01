@@ -4,6 +4,7 @@ import {
   ClipboardCheck, Calendar, BookOpen, FolderGit2, Bot, 
   TrendingUp, ArrowRight, CheckCircle2, ChevronRight, Sparkles, Target, Clock, ShieldAlert, Cpu
 } from "lucide-react";
+import dashboardJourneyPreviewImg from "../../assets/landing/product-dashboard-journey.webp";
 
 const journeySteps = [
   {
@@ -93,7 +94,7 @@ export default function LandingJourney() {
   const [activeStep, setActiveStep] = useState(0);
 
   return (
-    <section id="how-it-works" className="py-24 bg-[#070A13] border-t border-border/60 relative overflow-hidden">
+    <section id="how-it-works" className="py-24 bg-bg-base border-t border-border relative overflow-hidden">
       {/* Background glow effects */}
       <div className="absolute top-1/4 right-0 w-[500px] h-[500px] bg-indigo-600/10 rounded-full blur-[140px] pointer-events-none -z-10" />
       <div className="absolute bottom-10 left-0 w-[500px] h-[500px] bg-cyan-600/10 rounded-full blur-[140px] pointer-events-none -z-10" />
@@ -102,16 +103,51 @@ export default function LandingJourney() {
         
         {/* Section 4: How It Works */}
         <div className="text-center max-w-3xl mx-auto mb-16">
-          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#111728] border border-cyan-500/30 text-xs font-mono text-cyan-400 mb-4">
+          <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface border border-primary-500/30 text-xs font-mono text-primary-700 dark:text-cyan-400 mb-4">
             <Sparkles className="w-3.5 h-3.5" />
             <span>How It Works</span>
           </div>
-          <h2 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-white">
+          <h2 className="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight text-text-primary">
             The Complete Placement Journey
           </h2>
-          <p className="text-slate-400 text-sm sm:text-base mt-4 leading-relaxed">
+          <p className="text-text-secondary text-sm sm:text-base mt-4 leading-relaxed">
             From your first diagnostic assessment to final company offer letter, follow a disciplined, data-driven preparation methodology.
           </p>
+        </div>
+
+        {/* Live Placement Command Center Product Preview */}
+        <div className="max-w-5xl mx-auto mb-12 rounded-2xl border border-border bg-surface shadow-sm overflow-hidden">
+          <div className="px-5 py-3 border-b border-border bg-surface-2/60 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2">
+              <span className="w-2 h-2 rounded-full bg-emerald-500" />
+              <span className="text-xs font-bold text-text-primary">
+                Placement Command Center &middot; Unified Readiness Dashboard
+              </span>
+            </div>
+            <div className="flex items-center gap-3">
+              <span className="text-[10px] font-mono uppercase tracking-wider px-2 py-0.5 rounded bg-surface border border-border text-text-secondary">
+                Product Preview
+              </span>
+              <Link
+                to="/dashboard"
+                className="inline-flex items-center gap-1 text-xs font-semibold text-primary-700 dark:text-primary-400 hover:underline"
+              >
+                <span>Open Dashboard</span>
+                <ArrowRight className="w-3.5 h-3.5" />
+              </Link>
+            </div>
+          </div>
+          <div className="bg-background overflow-hidden">
+            <img
+              src={dashboardJourneyPreviewImg}
+              alt="InterviewPilot AI Command Center dashboard showing Learning Progress, Arena Rating, Assessments Completed, and Skill Readiness"
+              width={960}
+              height={360}
+              loading="lazy"
+              decoding="async"
+              className="w-full h-auto object-cover object-top"
+            />
+          </div>
         </div>
 
         {/* 6-step Journey Grid */}
@@ -121,24 +157,24 @@ export default function LandingJourney() {
             return (
               <div
                 key={item.step}
-                className="group relative p-6 rounded-2xl bg-[#0E1322]/70 hover:bg-[#11182B] border border-border/70 hover:border-cyan-500/40 transition-all duration-300 shadow-md hover:shadow-xl backdrop-blur-sm flex flex-col justify-between"
+                className="group relative p-6 rounded-2xl bg-surface hover:bg-surface-elevated border border-border hover:border-primary-500/40 transition-all duration-300 shadow-sm hover:shadow-xl backdrop-blur-sm flex flex-col justify-between"
               >
                 <div>
                   <div className="flex items-center justify-between mb-4">
-                    <span className="font-mono text-xl font-extrabold text-slate-500 group-hover:text-cyan-400 transition-colors">
+                    <span className="font-mono text-xl font-extrabold text-text-muted group-hover:text-primary-600 dark:group-hover:text-cyan-400 transition-colors">
                       {item.step}
                     </span>
                     <div className={`w-10 h-10 rounded-xl bg-gradient-to-tr ${item.color} flex items-center justify-center text-white shadow-sm`}>
                       <Icon className="w-5 h-5" />
                     </div>
                   </div>
-                  <span className="text-[11px] font-mono text-cyan-400 font-semibold uppercase tracking-wider block mb-1">
+                  <span className="text-[11px] font-mono text-primary-700 dark:text-cyan-400 font-semibold uppercase tracking-wider block mb-1">
                     {item.subtitle}
                   </span>
-                  <h3 className="text-lg font-bold text-white tracking-tight">
+                  <h3 className="text-lg font-bold text-text-primary tracking-tight">
                     {item.title}
                   </h3>
-                  <p className="text-slate-400 text-xs sm:text-sm mt-2 leading-relaxed">
+                  <p className="text-text-secondary text-xs sm:text-sm mt-2 leading-relaxed">
                     {item.desc}
                   </p>
                 </div>
@@ -148,16 +184,16 @@ export default function LandingJourney() {
         </div>
 
         {/* Section 5: Personalized Learning Section */}
-        <div id="journey" className="mt-28 pt-16 border-t border-border/50">
+        <div id="journey" className="mt-28 pt-16 border-t border-border">
           <div className="max-w-3xl mb-12">
-            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#111728] border border-indigo-500/30 text-xs font-mono text-indigo-400 mb-3">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-surface border border-primary-500/30 text-xs font-mono text-primary-700 dark:text-indigo-400 mb-3">
               <Cpu className="w-3.5 h-3.5" />
               <span>Adaptive Intelligence</span>
             </div>
-            <h2 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight text-white">
+            <h2 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight text-text-primary">
               How InterviewPilot AI Adapts to You
             </h2>
-            <p className="text-slate-400 text-sm sm:text-base mt-2 leading-relaxed">
+            <p className="text-text-secondary text-sm sm:text-base mt-2 leading-relaxed">
               No generic static playlists. The placement operating system adjusts continuously across five real-time dimensions.
             </p>
           </div>
@@ -168,18 +204,18 @@ export default function LandingJourney() {
               return (
                 <div
                   key={i}
-                  className="p-6 rounded-2xl bg-[#0E1322]/80 border border-border/70 hover:border-indigo-500/40 transition-all p-5 space-y-3"
+                  className="p-6 rounded-2xl bg-surface border border-border hover:border-primary-500/40 transition-all space-y-3 shadow-sm"
                 >
                   <div className="flex items-center justify-between">
-                    <div className="w-9 h-9 rounded-lg bg-indigo-500/10 border border-indigo-500/20 flex items-center justify-center text-indigo-400">
+                    <div className="w-9 h-9 rounded-lg bg-primary-500/10 border border-primary-500/20 flex items-center justify-center text-primary-700 dark:text-indigo-400">
                       <Icon className="w-4 h-4" />
                     </div>
-                    <span className="text-[10px] font-mono font-medium px-2 py-0.5 rounded bg-surface text-slate-300 border border-border/60">
+                    <span className="text-[10px] font-mono font-medium px-2 py-0.5 rounded bg-surface-2 text-text-secondary border border-border">
                       {dim.tag}
                     </span>
                   </div>
-                  <h3 className="text-base font-bold text-white">{dim.title}</h3>
-                  <p className="text-xs text-slate-400 leading-relaxed">{dim.desc}</p>
+                  <h3 className="text-base font-bold text-text-primary">{dim.title}</h3>
+                  <p className="text-xs text-text-secondary leading-relaxed">{dim.desc}</p>
                 </div>
               );
             })}

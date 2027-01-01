@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, Suspense, lazy } from "react";
 import LandingNavbar from "../components/landing/LandingNavbar";
 import LandingHero from "../components/landing/LandingHero";
 import LandingPillars from "../components/landing/LandingPillars";
@@ -9,6 +9,8 @@ import LandingInteractiveStudio from "../components/landing/LandingInteractiveSt
 import LandingCTA from "../components/landing/LandingCTA";
 import LandingFooter from "../components/landing/LandingFooter";
 
+const LearningUniverse3D = lazy(() => import("../components/landing/LearningUniverse3D"));
+
 export default function Landing() {
   useEffect(() => {
     document.title = "InterviewPilot AI — Placement Operating System";
@@ -16,32 +18,35 @@ export default function Landing() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-[#070A13] text-text-primary font-sans antialiased selection:bg-cyan-500/25 selection:text-white overflow-x-hidden">
+    <div className="min-h-screen bg-bg-base text-text-primary font-sans antialiased selection:bg-primary-500/25 selection:text-text-primary overflow-x-hidden">
       {/* 1. Navigation */}
       <LandingNavbar />
 
-      {/* 2. Hero Section */}
+      {/* A. Hero — What InterviewPilot AI Does */}
       <LandingHero />
 
-      {/* 3. Core Features (5 Core Pillars) */}
+      {/* B. Interactive 3D Domain Architecture & Ecosystem Overview */}
+      <Suspense fallback={null}>
+        <LearningUniverse3D />
+      </Suspense>
+
+      {/* C. Core Platform Capabilities (Five Engines) */}
       <LandingPillars />
 
-      {/* 4 & 5. How It Works & Personalized Learning Section */}
-      <LandingJourney />
-
-      {/* 6. AI Interview Section */}
-      <LandingAIPipeline />
-
-      {/* 7. Analytics & Real Progress Tracking */}
-      <LandingCareerVisual />
-
-      {/* Interactive Studio Preview */}
+      {/* D. Interactive Practice Studio (Aptitude, Coding, Mock, Career Radar) */}
       <LandingInteractiveStudio />
 
-      {/* 8. Final CTA */}
+      {/* E. AI Preparation — Mock Interview Feedback & Resume / Analytics */}
+      <LandingAIPipeline />
+      <LandingCareerVisual />
+
+      {/* F. Placement Journey — Step-by-Step Preparation Process */}
+      <LandingJourney />
+
+      {/* G. Final CTA */}
       <LandingCTA />
 
-      {/* 9. Footer */}
+      {/* Footer */}
       <LandingFooter />
     </div>
   );

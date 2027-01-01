@@ -45,6 +45,28 @@ def decode_token(token: str) -> Dict[str, Any]:
             detail={"success": False, "message": "Token is invalid"}
         )
 
+def is_user_active(user: Optional[Dict[str, Any]]) -> bool:
+    """
+    Determines if a user account is active and eligible for authentication.
+    Safely inspects existing account-status representations (isActive, isDeleted, disabled, suspended, status).
+    """
+    if not user or not isinstance(user, dict):
+        return False
+    if user.get("isDeleted") is True:
+        return False
+    if user.get("isActive") is False:
+        return False
+    if user.get("disabled") is True:
+        return False
+    if user.get("suspended") is True:
+        return False
+    if user.get("deactivated") is True:
+        return False
+    status_val = str(user.get("status", "")).strip().lower()
+    if status_val in ("inactive", "disabled", "deactivated", "suspended", "deleted", "blocked"):
+        return False
+    return True
+
 async def get_current_user(authorization: Optional[str] = Header(None)) -> Dict[str, Any]:
     if not authorization or not isinstance(authorization, str):
         raise HTTPException(
@@ -78,13 +100,23 @@ async def get_current_user(authorization: Optional[str] = Header(None)) -> Dict[
             detail={"success": False, "message": "Invalid user ID format in token"}
         )
         
-    # Crucial: verify that the user actually exists in the database
+    # Crucial: verify that the user actually exists in the database and is active
     user = await db["users"].find_one({"_id": user_oid})
-    if not user:
+    if not user or not is_user_active(user):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail={"success": False, "message": "User account no longer exists or has been deleted"}
+            detail={"success": False, "message": "User account no longer exists or has been deactivated"}
         )
+
+    # Invalidate sessions if tokenVersion does not match current user state
+    user_token_version = user.get("tokenVersion", 0)
+    if user_token_version > 0:
+        jwt_token_version = payload.get("tokenVersion")
+        if jwt_token_version is None or jwt_token_version != user_token_version:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail={"success": False, "message": "Session has been invalidated due to a password reset or security update. Please sign in again."}
+            )
         
     user_data = serialize_doc(user)
     # Expose both user_id string and id
@@ -106,6 +138,16 @@ async def require_admin_user(current_user: Dict[str, Any] = Depends(get_current_
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail={"success": False, "message": "Access denied: Administrator privileges required."}
+        )
+    return current_user
+
+async def require_reviewer_or_admin(current_user: Dict[str, Any] = Depends(get_current_user)) -> Dict[str, Any]:
+    """Ensures the authenticated user has reviewer or administrative privileges."""
+    role = (current_user.get("role") or "").strip().lower()
+    if role not in ("admin", "reviewer"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={"success": False, "message": "Access denied: Reviewer or Administrator privileges required."}
         )
     return current_user
 

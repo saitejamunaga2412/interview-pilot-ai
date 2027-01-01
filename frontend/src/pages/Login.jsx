@@ -1,20 +1,46 @@
-import React, { useState } from "react";
-import { useNavigate, Link } from "react-router-dom";
-import { motion } from "framer-motion";
-import { 
-  Mail, Lock, Eye, EyeOff, ArrowRight, Sparkles, 
-  ShieldCheck, AlertCircle, Bot, Target, CheckCircle2
-} from "lucide-react";
+import React, { useState, useEffect } from "react";
+import { useNavigate, useSearchParams, Link } from "react-router-dom";
+import { Mail, Lock, Eye, EyeOff, ShieldCheck, AlertCircle, CheckCircle2 } from "lucide-react";
 import API from "../services/api";
 import { useAuth } from "../hooks/useAuth";
+import { Button, Input, Card, Toast } from "../components/ui";
+import authWorkspaceImg from "../assets/auth/login-workspace.webp";
+import authPreviewImg from "../assets/landing/product-dashboard-journey.webp";
 
 export default function Login() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { login } = useAuth();
   const [form, setForm] = useState({ email: "", password: "" });
   const [showPwd, setShowPwd] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
+  const [successMsg, setSuccessMsg] = useState("");
+
+  useEffect(() => {
+    if (searchParams.get("reset") === "success") {
+      setSuccessMsg("Your password has been reset successfully. Please sign in with your new password.");
+    }
+    const errorParam = searchParams.get("error");
+    if (errorParam) {
+      if (errorParam === "account_exists_with_password") {
+        setError("An account with this email address already exists using password authentication. Please sign in with your email and password.");
+      } else if (errorParam === "oauth_cancelled") {
+        setError("Google authentication was cancelled.");
+      } else if (errorParam === "google_not_configured") {
+        setError("Google Sign-In is not configured on this server. Please sign in with your email and password.");
+      } else if (errorParam === "service_unavailable") {
+        setError("Google Sign-In service is currently unavailable. Please sign in with your email and password.");
+      } else {
+        setError(`Authentication notice: ${errorParam}`);
+      }
+    }
+  }, [searchParams]);
+
+  const handleGoogleLogin = () => {
+    const apiBase = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || "/api";
+    window.location.href = `${apiBase}/auth/google`;
+  };
 
   const handleLogin = async (e) => {
     e?.preventDefault();
@@ -26,10 +52,7 @@ export default function Login() {
     }
     try {
       setLoading(true);
-      const res = await API.post("/auth/login", {
-        email: cleanEmail,
-        password: form.password
-      });
+      const res = await API.post("/auth/login", { email: cleanEmail, password: form.password });
       login(res.data.data);
       navigate("/dashboard");
     } catch (err) {
@@ -53,18 +76,11 @@ export default function Login() {
 
   return (
     <div className="min-h-screen flex bg-bg-base text-text-primary font-sans antialiased">
-      
-      {/* ── Left Cinematic Visual Panel ── */}
-      <div className="hidden lg:flex flex-col justify-between w-[48%] p-10 relative overflow-hidden bg-surface border-r border-border">
-        
-        {/* Background Ambient Glow */}
-        <div className="absolute -top-32 -left-32 w-96 h-96 bg-primary-600/15 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute -bottom-32 -right-32 w-96 h-96 bg-secondary-500/10 rounded-full blur-3xl pointer-events-none" />
-
-        {/* Brand Header */}
+      {/* Left editorial workspace panel */}
+      <div className="hidden lg:flex flex-col justify-between w-[48%] p-10 bg-surface border-r border-border relative overflow-hidden">
         <div className="relative z-10 flex items-center gap-3">
           <Link to="/" className="flex items-center gap-2.5">
-            <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-primary-500 to-secondary-500 flex items-center justify-center text-white font-bold text-sm shadow-md shadow-primary-500/20">
+            <div className="w-10 h-10 rounded-xl bg-primary-600 flex items-center justify-center text-white font-bold text-sm shadow-md shadow-primary-600/25">
               IP
             </div>
             <div>
@@ -72,173 +88,135 @@ export default function Login() {
                 InterviewPilot AI
               </span>
               <span className="text-[10px] font-mono uppercase tracking-wider text-text-muted">
-                Placement Prep
+                Placement Operating System
               </span>
             </div>
           </Link>
         </div>
 
-        {/* Center Artwork Box */}
-        <div className="relative z-10 my-auto py-6">
-          <div className="rounded-2xl border border-border/80 bg-surface-2/60 backdrop-blur-md overflow-hidden shadow-2xl relative mb-6">
-            <div className="relative aspect-[4/3] overflow-hidden">
+        <div className="relative z-10 my-auto">
+          <Card className="p-6 bg-surface-2/80 border border-border shadow-sm space-y-5">
+            <div className="relative aspect-[3/2] rounded-xl overflow-hidden border border-border bg-[#0E1014]">
               <img
-                src="/assets/anime/auth_hero.jpg"
-                alt="Candidate with AI companion preparing for placement"
-                className="w-full h-full object-cover object-center"
+                src={authWorkspaceImg}
+                alt="Focused South Asian male software engineering student coding on a laptop in a sunlit study studio"
+                width={960}
+                height={640}
+                loading="eager"
+                className="w-full h-full object-cover object-right block"
+                onError={(e) => {
+                  e.currentTarget.style.display = "none";
+                }}
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-[#080A12] via-transparent to-transparent opacity-80" />
-            </div>
-            
-            <div className="p-4 bg-surface-2/90 border-t border-border/80 flex items-center justify-between text-xs font-mono">
-              <div className="flex items-center gap-2">
-                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
-                <span className="text-text-primary font-semibold">Placement Preparation Engine:</span>
-                <span className="text-text-muted">Ready to resume</span>
+              <div className="absolute inset-0 bg-gradient-to-t from-[#0E1014]/70 via-transparent to-transparent pointer-events-none" />
+              <div className="hidden xl:flex flex-col gap-1.5 absolute top-3 left-3 w-44">
+                {[
+                  { title: "Learn", desc: "Structured paths" },
+                  { title: "Practise", desc: "Coding & SQL" },
+                  { title: "Evaluate", desc: "Mock rounds" },
+                ].map((pill) => (
+                  <div
+                    key={pill.title}
+                    className="px-2.5 py-1.5 rounded-lg bg-[#0E1014]/82 border border-white/15 backdrop-blur-md text-[10px] text-white flex items-center justify-between gap-2"
+                  >
+                    <span className="font-bold text-primary-400">{pill.title}</span>
+                    <span className="text-slate-200 truncate">{pill.desc}</span>
+                  </div>
+                ))}
               </div>
-              <span className="text-primary-400 font-bold">[ONLINE]</span>
+              <div className="absolute bottom-3 left-3 right-3 rounded-lg overflow-hidden border border-white/15 bg-[#0E1014]/88 p-2 flex items-center justify-between gap-3">
+                <img
+                  src={authPreviewImg}
+                  alt="InterviewPilot AI Command Center preview"
+                  width={960}
+                  height={360}
+                  loading="lazy"
+                  className="w-24 h-9 object-cover object-top rounded border border-white/10 shrink-0"
+                />
+                <div className="min-w-0 text-left">
+                  <div className="text-[11px] font-bold text-white truncate">
+                    Personal Placement Workspace
+                  </div>
+                  <div className="text-[10px] text-slate-300 truncate">
+                    Assess · Learn · Practise · Mock Interview · Resume ATS
+                  </div>
+                </div>
+              </div>
             </div>
-          </div>
 
-          <h2 className="text-2xl font-bold tracking-tight text-text-primary mb-2 font-display">
-            Your Placement Journey is Waiting.
-          </h2>
-          <p className="text-text-secondary text-sm leading-relaxed max-w-md">
-            Sign in to continue your personalized practice missions, live Judge0 arena challenges, and calibrated AI mock interviews.
-          </p>
+            <div className="space-y-1.5">
+              <h2 className="text-2xl font-bold tracking-tight text-text-primary font-display">
+                Pick Up Right Where You Left Off.
+              </h2>
+              <p className="text-text-secondary text-sm leading-relaxed max-w-md">
+                Continue your personalized study plan, practise coding patterns, review your resume ATS score, and prepare confidently for technical interviews.
+              </p>
+            </div>
+          </Card>
         </div>
 
-        {/* Footer Meta */}
         <div className="relative z-10 flex items-center gap-4 text-xs text-text-muted font-mono">
-          <span className="flex items-center gap-1.5">
-            <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
-            Secure Authentication
-          </span>
+          <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" /> Secure Sign-In
           <span className="opacity-40">•</span>
           <span>InterviewPilot AI © 2026</span>
         </div>
-
       </div>
-
-      {/* ── Right Column: Clean Authentication Form ── */}
-      <div className="flex-1 flex flex-col justify-center items-center px-6 sm:px-12 lg:px-16 py-12 relative">
-        <div className="w-full max-w-md space-y-7">
-          
-          {/* Mobile Brand Logo */}
+      {/* Right form panel */}
+      <div className="flex-1 flex flex-col justify-center items-center px-6 sm:px-12 lg:px-16 py-12">
+        <div className="w-full max-w-md space-y-6">
           <div className="lg:hidden flex items-center gap-2.5 mb-2">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-primary-500 to-secondary-500 flex items-center justify-center text-white font-bold text-xs">
-              IP
-            </div>
-            <span className="font-bold text-base tracking-tight text-text-primary font-display">
-              InterviewPilot OS
-            </span>
+            <div className="w-9 h-9 rounded-xl bg-primary-600 flex items-center justify-center text-white font-bold text-xs">IP</div>
+            <span className="font-bold text-base tracking-tight text-text-primary font-display">InterviewPilot AI</span>
           </div>
-
-          {/* Form Header */}
-          <div>
-            <h1 className="text-3xl font-extrabold tracking-tight text-text-primary font-display">
-              Welcome back
-            </h1>
-            <p className="text-text-secondary text-sm mt-1.5">
-              Enter your credentials to access your placement dashboard.
-            </p>
-          </div>
-
-          {/* Error Banner */}
-          {error && (
-            <div className="p-3.5 rounded-xl bg-error-500/10 border border-error-500/30 text-error-400 text-xs flex items-center gap-2.5">
-              <AlertCircle className="w-4 h-4 shrink-0" />
-              <span>{error}</span>
-            </div>
-          )}
-
-          {/* Form */}
+          <h1 className="text-3xl font-extrabold tracking-tight text-text-primary font-display">Welcome back</h1>
+          <p className="text-text-secondary text-sm mt-1.5">Enter your credentials to access your placement dashboard.</p>
+          {successMsg && <Toast variant="success" className="text-xs">{successMsg}</Toast>}
+          {error && <Toast variant="error" className="text-xs">{error}</Toast>}
+          <Button onClick={handleGoogleLogin} variant="secondary" className="w-full flex items-center justify-center gap-3">
+            <svg className="w-4 h-4" viewBox="0 0 24 24"><path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"/><path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"/></svg>
+            Sign in with Google
+          </Button>
           <form onSubmit={handleLogin} className="space-y-4">
-            
-            {/* Email Field */}
-            <div className="space-y-1.5">
-              <label className="text-xs font-semibold text-text-secondary block">Email Address</label>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type="email"
-                  value={form.email}
-                  onChange={(e) => setForm({ ...form, email: e.target.value })}
-                  placeholder="candidate@university.edu"
-                  required
-                  className="w-full pl-10 pr-4 py-3 rounded-xl bg-surface border border-border focus:border-primary-500 focus:ring-1 focus:ring-primary-500 text-sm text-text-primary placeholder:text-text-muted outline-none transition-all"
-                />
-              </div>
+            <Input
+              label="Email"
+              type="email"
+              value={form.email}
+              onChange={e => setForm({ ...form, email: e.target.value })}
+              required
+              placeholder="candidate@example.com"
+              leftIcon={<Mail size={16} />}
+            />
+            <Input
+              label="Password"
+              type={showPwd ? "text" : "password"}
+              value={form.password}
+              onChange={e => setForm({ ...form, password: e.target.value })}
+              required
+              placeholder="••••••••"
+              leftIcon={<Lock size={16} />}
+              rightIcon={showPwd ? <EyeOff size={16} /> : <Eye size={16} />}
+              rightIconLabel={showPwd ? "Hide password" : "Show password"}
+              rightIconPressed={showPwd}
+              onRightIconClick={() => setShowPwd((prev) => !prev)}
+            />
+            <div className="flex items-center justify-end">
+              <Link
+                to="/forgot-password"
+                className="text-xs font-semibold text-primary-600 dark:text-primary-400 hover:underline"
+              >
+                Forgot Password?
+              </Link>
             </div>
-
-            {/* Password Field */}
-            <div className="space-y-1.5">
-              <div className="flex items-center justify-between">
-                <label className="text-xs font-semibold text-text-secondary">Password</label>
-                <Link
-                  to="/forgot-password"
-                  className="text-xs text-primary-400 hover:text-primary-300 transition-colors font-medium"
-                >
-                  Forgot password?
-                </Link>
-              </div>
-              <div className="relative">
-                <Lock className="w-4 h-4 text-text-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
-                <input
-                  type={showPwd ? "text" : "password"}
-                  value={form.password}
-                  onChange={(e) => setForm({ ...form, password: e.target.value })}
-                  placeholder="••••••••••••"
-                  required
-                  className="w-full pl-10 pr-11 py-3 rounded-xl bg-surface border border-border focus:border-primary-500 focus:ring-1 focus:ring-primary-500 text-sm text-text-primary placeholder:text-text-muted outline-none transition-all"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPwd(!showPwd)}
-                  className="absolute right-3.5 top-1/2 -translate-y-1/2 text-text-muted hover:text-text-primary cursor-pointer p-1"
-                  aria-label="Toggle password visibility"
-                >
-                  {showPwd ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                </button>
-              </div>
-            </div>
-
-            {/* Submit Action */}
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full py-3.5 rounded-xl font-semibold text-sm text-white bg-gradient-to-r from-primary-600 to-secondary-500 hover:from-primary-500 hover:to-secondary-400 shadow-lg shadow-primary-600/25 active:scale-[0.98] transition-all flex items-center justify-center gap-2 cursor-pointer disabled:opacity-50"
-            >
-              {loading ? (
-                <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
-              ) : (
-                <>
-                  <span>Sign In to InterviewPilot AI</span>
-                  <ArrowRight className="w-4 h-4" />
-                </>
-              )}
-            </button>
-
+            <Button type="submit" variant="primary" isLoading={loading} className="w-full">Sign In</Button>
           </form>
-
-          {/* Switch to Register */}
-          <div className="text-center pt-2 text-xs text-text-secondary">
-            <span>Don't have an account yet? </span>
-            <Link to="/register" className="text-primary-400 hover:text-primary-300 font-semibold transition-colors">
-              Create your profile →
+          <p className="text-center text-xs text-text-secondary">
+            Don't have an account?{" "}
+            <Link to="/register" className="font-semibold text-primary-600 dark:text-primary-400 hover:underline">
+              Create an account
             </Link>
-          </div>
-
-          {/* Legal Links */}
-          <div className="text-center pt-2 text-[11px] text-text-muted flex items-center justify-center gap-3">
-            <Link to="/terms" className="hover:text-text-secondary transition-colors underline">Terms of Service</Link>
-            <span>•</span>
-            <Link to="/privacy" className="hover:text-text-secondary transition-colors underline">Privacy Policy</Link>
-          </div>
-
+          </p>
         </div>
       </div>
-
     </div>
   );
 }
